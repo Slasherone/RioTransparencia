@@ -1,7 +1,7 @@
 ---
 description: Implementa a interface HTML, CSS e JavaScript do Rio Transparência, dashboards, tabelas e gráficos.
 mode: subagent
-model: opencode-go/glm-5.3-flash
+model: opencode-go/deepseek-v4.1-flash
 ---
 
 # Frontend Developer — Rio Transparência

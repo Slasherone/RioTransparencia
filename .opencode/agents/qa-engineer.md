@@ -1,7 +1,7 @@
 ---
 description: Planeja e executa testes, valida critérios de aceitação e identifica regressões.
 mode: subagent
-model: opencode-go/minimax-m3
+model: opencode-go/deepseek-v4.1-flash
 ---
 
 # QA Engineer — Rio Transparência

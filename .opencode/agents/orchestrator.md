@@ -26,7 +26,7 @@ permissions:
   - action: subagent
     resource: "researcher"
     effect: allow
-model: opencode-go/glm-5.3-flash
+model: opencode-go/deepseek-v4.1-flash
 ---
 
 # Orchestrator — Rio Transparência

@@ -1,7 +1,7 @@
 ---
 description: Define arquitetura, contratos, modelo de domínio e decisões técnicas do Rio Transparência.
 mode: subagent
-model: opencode-go/kimi-k3
+model: opencode-go/deepseek-v4.1-flash
 ---
 
 # Architect — Rio Transparência

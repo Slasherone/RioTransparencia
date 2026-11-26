@@ -1,7 +1,7 @@
 ---
 description: Responsável por coleta, arquivos brutos, inspeção de schemas, ETL, Parquet, DuckDB e qualidade de dados.
 mode: subagent
-model: opencode-go/qwen3.8-max
+model: opencode-go/deepseek-v4.1-flash
 ---
 
 # Data Engineer — Rio Transparência

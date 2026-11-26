@@ -1,7 +1,7 @@
 ---
 description: Implementa API FastAPI, serviços de domínio, consultas analíticas e persistência operacional.
 mode: subagent
-model: opencode-go/glm-5.3-flash
+model: opencode-go/deepseek-v4.1-flash
 ---
 
 # Backend Developer — Rio Transparência

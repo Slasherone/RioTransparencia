@@ -1,7 +1,7 @@
 ---
 description: Revisa alterações de código de forma independente, sem editar arquivos.
 mode: subagent
-model: opencode-go/kimi-k3
+model: opencode-go/deepseek-v4.1-flash
 permissions:
   - action: edit
     resource: "*"
