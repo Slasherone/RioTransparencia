@@ -117,7 +117,13 @@ def concentracao(
     service: ServiceDep,
     conjunto: ConjuntoQuery = None,
 ) -> ConcentracaoResponse:
-    """Top 1/5/10, Gini e Lorenz **sobre registros**, não sobre pessoas."""
+    """Participação do 1%/5%/10% mais bem remunerado, Gini e Lorenz.
+
+    A unidade é **registro de pagamento**, não pessoa. ``top1_pct``/``top5_pct``/
+    ``top10_pct`` são participação populacional (registros com valor bruto acima
+    de p99/p95/p90); ``maior_registro_pct`` e ``top5_registros_pct``/
+    ``top10_registros_pct`` são as métricas de maiores registros individuais.
+    """
     return service.concentracao(competencia, conjunto)
 
 

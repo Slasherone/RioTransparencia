@@ -38,6 +38,7 @@ ROTAS_AGREGADAS = [
     "/api/analytics/serie?de=202601&ate=202602&metrica=soma_bruto",
     "/api/analytics/distribuicao?competencia=202601",
     "/api/analytics/concentracao?competencia=202601",
+    "/api/analytics/concentracao?competencia=202603",
     "/api/analytics/composicao?competencia=202601",
 ]
 
@@ -77,6 +78,26 @@ ROWS_202602 = [
     _row(NOME_G, "00020003", "UA/A", "PREVNORMAL", "2500,00", "2000,00"),
 ]
 
+# 202603 — 100 registros NORMAL com bruto 1,00..100,00 (soma 5050,00).
+# Percentis contínuos: p99=99,01 (só 100), p95=95,05 (96..100),
+# p90=90,10 (91..100). Serve para conferir a participação populacional à mão.
+ROWS_202603 = [
+    _row(NOME_A, f"0003{i:04d}", "UA/A", "NORMAL", f"{i},00", f"{i},00") for i in range(1, 101)
+]
+
+# 202604 — 101 registros (1..101, soma 5151,00). p99 = 100,00 inclui dois
+# registros (100 e 101), provando que maior_registro_pct < top1_pct.
+ROWS_202604 = [
+    _row(NOME_A, f"0004{i:04d}", "UA/A", "NORMAL", f"{i},00", f"{i},00") for i in range(1, 102)
+]
+
+COMPETENCIAS = (
+    ("202601", ROWS_202601),
+    ("202602", ROWS_202602),
+    ("202603", ROWS_202603),
+    ("202604", ROWS_202604),
+)
+
 
 def _write_csv(path: Path, rows: list[tuple[str, ...]]) -> Path:
     lines = [HEADER, *(";".join(row) for row in rows)]
@@ -91,7 +112,7 @@ def _criar_base(settings: Settings) -> None:
     conn.row_factory = sqlite3.Row
     try:
         registry.ensure_schema(conn)
-        for competencia, rows in (("202601", ROWS_202601), ("202602", ROWS_202602)):
+        for competencia, rows in COMPETENCIAS:
             path = _write_csv(
                 settings.raw_dir
                 / competencia[:4]
@@ -109,8 +130,15 @@ def _criar_base(settings: Settings) -> None:
                 sha256=sha256_file(path),
                 size_bytes=path.stat().st_size,
             )
-        relatorio = build(["202601", "202602"], settings=settings, conn=conn, use_lock=False)
+        relatorio = build(
+            [competencia for competencia, _ in COMPETENCIAS],
+            settings=settings,
+            conn=conn,
+            use_lock=False,
+        )
         assert [resultado.status for resultado in relatorio.results] == [
+            "published",
+            "published",
             "published",
             "published",
         ]
@@ -302,11 +330,23 @@ def test_concentracao_monotonica_e_lorenz(client):
     assert resposta.status_code == 200
     corpo = resposta.json()
 
+    assert corpo["base"] == "registros"
+    assert corpo["rotulo_semantica"] == "participacao_populacional"
+    assert corpo["n"] == corpo["n_registros_base"] == 5
     assert 0.0 <= corpo["gini"] <= 1.0
     assert corpo["top1_pct"] <= corpo["top5_pct"] <= corpo["top10_pct"]
-    assert corpo["top1_pct"] == pytest.approx(2000.20 / 3310.30, rel=1e-5)
-    assert corpo["top5_pct"] == 1.0
-    assert corpo["top10_pct"] == 1.0
+    # Com 5 registros, p90/p95/p99 caem todos acima de 2000,20: só o maior entra.
+    esperado = 2000.20 / 3310.30
+    assert corpo["top1_pct"] == pytest.approx(esperado, abs=1e-6)
+    assert corpo["top5_pct"] == pytest.approx(esperado, abs=1e-6)
+    assert corpo["top10_pct"] == pytest.approx(esperado, abs=1e-6)
+    assert corpo["n_registros_top1"] == 1
+    assert corpo["n_registros_top5"] == 1
+    assert corpo["n_registros_top10"] == 1
+    # Métricas antigas, agora nomeadas sem ambiguidade.
+    assert corpo["maior_registro_pct"] == pytest.approx(esperado, abs=1e-6)
+    assert corpo["top5_registros_pct"] == 1.0  # os 5 maiores = todos
+    assert corpo["top10_registros_pct"] == 1.0
 
     lorenz = corpo["lorenz"]
     assert len(lorenz) == 101
@@ -318,9 +358,47 @@ def test_concentracao_monotonica_e_lorenz(client):
     assert populacao == sorted(populacao)
     assert renda == sorted(renda)
     assert all(renda_inicio <= renda_fim for renda_inicio, renda_fim in pairwise(renda))
-    # Declaração explícita de que Gini é sobre registros, não pessoas.
-    assert any("REGISTROS" in texto for texto in corpo["envelope"]["limitacoes"])
+    # Limitação explícita: unidade é registro de pagamento, não pessoa.
+    assert any(
+        "registro de pagamento" in texto and "não pessoa" in texto
+        for texto in corpo["envelope"]["limitacoes"]
+    )
     _asserir_envelope(corpo, conjunto=("folha_mensal", 1))
+
+
+def test_concentracao_participacao_populacional_100_registros(client):
+    """Valores 1..100: p99 -> 100; p95 -> 96..100; p90 -> 91..100."""
+    corpo = client.get("/api/analytics/concentracao?competencia=202603").json()
+    total = 5050.0  # 1 + 2 + ... + 100
+
+    assert corpo["base"] == "registros"
+    assert corpo["rotulo_semantica"] == "participacao_populacional"
+    assert corpo["n"] == corpo["n_registros_base"] == 100
+    assert corpo["n_registros_top1"] == 1
+    assert corpo["n_registros_top5"] == 5
+    assert corpo["n_registros_top10"] == 10
+    assert corpo["top1_pct"] == pytest.approx(100 / total, abs=1e-6)
+    assert corpo["top5_pct"] == pytest.approx(490 / total, abs=1e-6)
+    assert corpo["top10_pct"] == pytest.approx(955 / total, abs=1e-6)
+    assert corpo["top1_pct"] <= corpo["top5_pct"] <= corpo["top10_pct"]
+    assert all(0.0 <= corpo[chave] <= 1.0 for chave in ("top1_pct", "top5_pct", "top10_pct"))
+    # Com 100 registros, top 1/5/10 registros coincidem numericamente com os
+    # percentuais populacionais — mas são campos distintos e nomeados.
+    assert corpo["maior_registro_pct"] == pytest.approx(100 / total, abs=1e-6)
+    assert corpo["top5_registros_pct"] == pytest.approx(490 / total, abs=1e-6)
+    assert corpo["top10_registros_pct"] == pytest.approx(955 / total, abs=1e-6)
+
+
+def test_maior_registro_nao_supera_participacao_populacional(client):
+    """Com 101 registros, p99 inclui dois registros; a métrica antiga é menor."""
+    corpo = client.get("/api/analytics/concentracao?competencia=202604").json()
+    total = 5151.0  # 1 + 2 + ... + 101
+
+    assert corpo["n_registros_base"] == 101
+    assert corpo["n_registros_top1"] == 2
+    assert corpo["maior_registro_pct"] == pytest.approx(101 / total, abs=1e-6)
+    assert corpo["top1_pct"] == pytest.approx(201 / total, abs=1e-6)
+    assert corpo["maior_registro_pct"] < corpo["top1_pct"]
 
 
 # ------------------------------------------------------------ 6) composição

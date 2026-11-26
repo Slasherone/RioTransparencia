@@ -612,7 +612,7 @@ class AnalyticsService:
 
     # -------------------------------------------------------- 5) concentração
     def concentracao(self, competencia: str, conjunto: str | None) -> ConcentracaoResponse:
-        """Top N, Gini e Lorenz **sobre registros** de pagamento."""
+        """Participação populacional, maiores registros, Gini e Lorenz (grão: registro)."""
         competencia = self._validar_competencia(competencia)
         conjunto_id, conjunto_versao = self._resolver_conjunto(conjunto)
         chave = ("concentracao", competencia, conjunto_id, conjunto_versao)
@@ -625,14 +625,22 @@ class AnalyticsService:
         self, competencia: str, conjunto_id: str, conjunto_versao: int
     ) -> ConcentracaoResponse:
         parametros = [conjunto_id, conjunto_versao, int(competencia)]
-        # Uma única leitura/ordenação serve Gini, top N e a curva de Lorenz.
+        # Uma única leitura/ordenação serve percentis, as duas famílias de top N,
+        # o Gini e a curva de Lorenz. Nenhuma consulta por faixa (sem N+1).
         sql = """
             WITH base AS (
                 SELECT valor_bruto, matricula, sigla_ua, tipo_folha, source_line
                   FROM v_folha_conjunto
                  WHERE conjunto_id = ? AND conjunto_versao = ? AND competencia = ?
             ),
-            tot AS (SELECT sum(valor_bruto) AS total, count(*) AS n FROM base),
+            tot AS (
+                SELECT sum(valor_bruto) AS total,
+                       count(*) AS n,
+                       quantile_cont(valor_bruto, 0.99) AS p99,
+                       quantile_cont(valor_bruto, 0.95) AS p95,
+                       quantile_cont(valor_bruto, 0.90) AS p90
+                  FROM base
+            ),
             ranked AS (
                 SELECT valor_bruto,
                        row_number() OVER (
@@ -647,14 +655,31 @@ class AnalyticsService:
             agregados AS (
                 SELECT t.total,
                        t.n,
-                       COALESCE(sum(r.valor_bruto) FILTER (WHERE r.rn > t.n - 1), 0) AS top1,
-                       COALESCE(sum(r.valor_bruto) FILTER (WHERE r.rn > t.n - 5), 0) AS top5,
-                       COALESCE(sum(r.valor_bruto) FILTER (WHERE r.rn > t.n - 10), 0) AS top10,
+                       COALESCE(
+                           sum(r.valor_bruto) FILTER (WHERE r.valor_bruto >= t.p99), 0
+                       ) AS soma_pop_top1,
+                       COALESCE(
+                           sum(r.valor_bruto) FILTER (WHERE r.valor_bruto >= t.p95), 0
+                       ) AS soma_pop_top5,
+                       COALESCE(
+                           sum(r.valor_bruto) FILTER (WHERE r.valor_bruto >= t.p90), 0
+                       ) AS soma_pop_top10,
+                       count(*) FILTER (WHERE r.valor_bruto >= t.p99) AS n_pop_top1,
+                       count(*) FILTER (WHERE r.valor_bruto >= t.p95) AS n_pop_top5,
+                       count(*) FILTER (WHERE r.valor_bruto >= t.p90) AS n_pop_top10,
+                       COALESCE(max(r.valor_bruto), 0) AS maior_registro,
+                       COALESCE(
+                           sum(r.valor_bruto) FILTER (WHERE r.rn > t.n - 5), 0
+                       ) AS soma_reg_top5,
+                       COALESCE(
+                           sum(r.valor_bruto) FILTER (WHERE r.rn > t.n - 10), 0
+                       ) AS soma_reg_top10,
                        COALESCE(
                            sum((2 * r.rn - t.n - 1) * r.valor_bruto), 0
                        ) AS numerador
-                  FROM ranked AS r CROSS JOIN tot AS t
-                 GROUP BY t.total, t.n
+                  FROM tot AS t
+                  LEFT JOIN ranked AS r ON TRUE
+                 GROUP BY t.total, t.n, t.p99, t.p95, t.p90
             ),
             pontos AS (
                 SELECT 0 AS i,
@@ -672,29 +697,34 @@ class AnalyticsService:
                        ) / (SELECT total FROM tot)
                   FROM generate_series(1, 100) AS g(i)
             )
-            SELECT a.total, a.n, a.top1, a.top5, a.top10, a.numerador,
+            SELECT a.total, a.n,
+                   a.soma_pop_top1, a.soma_pop_top5, a.soma_pop_top10,
+                   a.n_pop_top1, a.n_pop_top5, a.n_pop_top10,
+                   a.maior_registro,
+                   a.soma_reg_top5, a.soma_reg_top10,
+                   a.numerador,
                    p.i, p.fracao_populacao, p.fracao_renda
               FROM agregados AS a CROSS JOIN pontos AS p
              ORDER BY p.i
         """
         linhas = self.session.query(sql, parametros)
-        total, n, top1, top5, top10, numerador = linhas[0][:6]
-        n = int(n)
-        total = total or Decimal(0)
+        linha = linhas[0]
+        total = linha[0] or Decimal(0)
+        n = int(linha[1])
 
         avisos: list[str] = []
         if n == 0:
             avisos.append(f"conjunto_sem_registros:{conjunto_id}@{conjunto_versao}")
-        gini = float(numerador) / (n * float(total)) if n > 0 and float(total) > 0 else 0.0
+        gini = float(linha[11]) / (n * float(total)) if n > 0 and float(total) > 0 else 0.0
 
         lorenz: list[LorenzPonto] = []
         if n > 0 and float(total) > 0:
             lorenz = [
                 LorenzPonto(
-                    fracao_populacao=round(float(linha[7]), 6),
-                    fracao_renda=round(float(linha[8]), 6),
+                    fracao_populacao=round(float(ponto[13]), 6),
+                    fracao_renda=round(float(ponto[14]), 6),
                 )
-                for linha in linhas
+                for ponto in linhas
             ]
 
         envelope = self._envelope(
@@ -707,20 +737,40 @@ class AnalyticsService:
             },
             [
                 (
-                    "Gini e curva de Lorenz são calculados SOBRE REGISTROS de pagamento, "
-                    "não sobre pessoas ou matrículas (D023/D025)."
+                    "a unidade é registro de pagamento, não pessoa: uma pessoa com "
+                    "múltiplos vínculos ou registros pode aparecer mais de uma vez (D023/D025)."
                 ),
                 (
-                    "top1/top5/top10 somam os maiores registros individuais de valor bruto; "
-                    "uma mesma matrícula pode ocupar mais de uma posição."
+                    "top1_pct/top5_pct/top10_pct são participação populacional: soma dos "
+                    "registros com valor bruto >= p99/p95/p90 dividida pela soma total. "
+                    "Empates no limiar entram inteiros, então a fração de registros "
+                    "incluída pode não ser exatamente 1%/5%/10%."
+                ),
+                (
+                    "maior_registro_pct/top5_registros_pct/top10_registros_pct medem os "
+                    "maiores registros individuais; não são percentual da população."
+                ),
+                (
+                    "Gini e Lorenz usam registros ordenados por valor bruto; não "
+                    "representam desigualdade entre pessoas."
                 ),
                 "concentração de registros não implica irregularidade (AGENTS.md §4).",
             ],
         )
         return ConcentracaoResponse(
-            top1_pct=_pct(top1, total),
-            top5_pct=_pct(top5, total),
-            top10_pct=_pct(top10, total),
+            base="registros",
+            rotulo_semantica="participacao_populacional",
+            n=n,
+            n_registros_base=n,
+            top1_pct=_pct(linha[2], total),
+            top5_pct=_pct(linha[3], total),
+            top10_pct=_pct(linha[4], total),
+            n_registros_top1=int(linha[5]),
+            n_registros_top5=int(linha[6]),
+            n_registros_top10=int(linha[7]),
+            maior_registro_pct=_pct(linha[8], total),
+            top5_registros_pct=_pct(linha[9], total),
+            top10_registros_pct=_pct(linha[10], total),
             gini=round(gini, 6),
             lorenz=lorenz,
             envelope=envelope,

@@ -366,11 +366,26 @@ class LorenzPonto(_Modelo):
 
 
 class ConcentracaoResponse(_Modelo):
-    """``GET /api/analytics/concentracao`` — sobre registros, não pessoas."""
+    """``GET /api/analytics/concentracao`` — unidade: registro de pagamento.
 
-    top1_pct: float
-    top5_pct: float
-    top10_pct: float
+    ``top*_pct`` é **participação populacional** (registros com valor bruto
+    acima do percentil 99/95/90). ``*_registros_pct`` são as métricas antigas de
+    maiores registros individuais, mantidas separadas para não haver ambiguidade.
+    """
+
+    base: Literal["registros"]
+    rotulo_semantica: Literal["participacao_populacional"]
+    n: int = Field(description="Registros na base do cálculo (n_registros_base).")
+    n_registros_base: int = Field(description="Registros de pagamento no recorte.")
+    top1_pct: float = Field(description="Participação dos registros >= p99 na soma bruta.")
+    top5_pct: float = Field(description="Participação dos registros >= p95 na soma bruta.")
+    top10_pct: float = Field(description="Participação dos registros >= p90 na soma bruta.")
+    n_registros_top1: int = Field(description="Registros incluídos em top1_pct (>= p99).")
+    n_registros_top5: int = Field(description="Registros incluídos em top5_pct (>= p95).")
+    n_registros_top10: int = Field(description="Registros incluídos em top10_pct (>= p90).")
+    maior_registro_pct: float = Field(description="Maior registro individual / soma bruta.")
+    top5_registros_pct: float = Field(description="5 maiores registros / soma bruta.")
+    top10_registros_pct: float = Field(description="10 maiores registros / soma bruta.")
     gini: float
     lorenz: list[LorenzPonto]
     envelope: Envelope
