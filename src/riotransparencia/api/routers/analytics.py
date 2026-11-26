@@ -19,7 +19,9 @@ from riotransparencia.api.schemas import (
     ComposicaoResponse,
     ConcentracaoResponse,
     DistribuicaoResponse,
+    EvolucaoOrgaoResponse,
     EvolucaoTipoResponse,
+    OrgaosResponse,
     PerfilResponse,
     RankingResponse,
     ResumoResponse,
@@ -43,6 +45,15 @@ ConjuntoQuery = Annotated[
         description="Conjunto de folha versionado (padrão: folha_mensal).",
     ),
 ]
+AreaQuery = Annotated[
+    str | None,
+    Query(
+        description=(
+            "Recorte por área do mapeamento_ua@1: Saúde, Educação, Administração, "
+            "Outros ou Não classificado. Aplicado no SQL, nunca em Python."
+        )
+    ),
+]
 
 
 @router.get("/resumo", response_model=ResumoResponse)
@@ -50,9 +61,10 @@ def resumo(
     competencia: CompetenciaQuery,
     service: ServiceDep,
     conjunto: ConjuntoQuery = None,
+    area: AreaQuery = None,
 ) -> ResumoResponse:
     """Agregados de uma competência no conjunto de folha declarado."""
-    return service.resumo(competencia, conjunto)
+    return service.resumo(competencia, conjunto, area)
 
 
 @router.get("/serie", response_model=SerieResponse)
@@ -71,9 +83,10 @@ def serie(
         ],
         Query(description="Métrica da série."),
     ] = "registros",
+    area: AreaQuery = None,
 ) -> SerieResponse:
     """Série por competência; valores monetários voltam como string decimal."""
-    return service.serie(conjunto, metrica, de, ate)
+    return service.serie(conjunto, metrica, de, ate, area)
 
 
 @router.get("/distribuicao", response_model=DistribuicaoResponse)
@@ -104,6 +117,7 @@ def ranking(
     ordem: Annotated[
         Literal["bruto", "bruto_menor"], Query(description="Sentido da ordenação.")
     ] = "bruto",
+    area: AreaQuery = None,
 ) -> RankingResponse:
     """**Porta detalhada (D023):** maiores (ou menores) registros de valor bruto.
 
@@ -113,7 +127,7 @@ def ranking(
     Cada item é um registro de pagamento — não uma pessoa — e a mesma matrícula
     pode aparecer em mais de uma posição (D027).
     """
-    return service.ranking(competencia, conjunto, limite, ordem)
+    return service.ranking(competencia, conjunto, limite, ordem, area)
 
 
 @router.get("/concentracao", response_model=ConcentracaoResponse)
@@ -155,6 +169,38 @@ def evolucao_tipo(
     return service.evolucao_tipo(de, ate, tipos, metrica)
 
 
+@router.get("/orgaos", response_model=OrgaosResponse)
+def orgaos(
+    competencia: CompetenciaQuery,
+    service: ServiceDep,
+    conjunto: ConjuntoQuery = None,
+) -> OrgaosResponse:
+    """Recorte por órgão/área do ``mapeamento_ua@1`` na competência.
+
+    Agrega por órgão (nunca por pessoa) e expõe a cobertura do mapeamento:
+    ``mapeado_alta``, ``mapeado_media``, ``inferido`` e ``nao_mapeado``. Prefixos
+    sem evidência aparecem juntos como ``NAO-MAPEADO``; nada é escondido.
+    """
+    return service.orgaos(competencia, conjunto)
+
+
+@router.get("/evolucao-orgao", response_model=EvolucaoOrgaoResponse)
+def evolucao_orgao(
+    service: ServiceDep,
+    de: Annotated[str, Query(pattern=r"^\d{6}$", description="Competência inicial.")],
+    ate: Annotated[str, Query(pattern=r"^\d{6}$", description="Competência final.")],
+    orgaos: Annotated[
+        str, Query(description="Até 5 identificadores de órgão separados por vírgula.")
+    ],
+    conjunto: ConjuntoQuery = None,
+    metrica: Annotated[
+        Literal["registros", "soma_bruto"], Query(description="Métrica das séries.")
+    ] = "registros",
+) -> EvolucaoOrgaoResponse:
+    """Séries paralelas de até cinco órgãos; órgão sem dados volta vazio com aviso."""
+    return service.evolucao_orgao(de, ate, conjunto, metrica, orgaos)
+
+
 @router.get("/supersalarios", response_model=SupersalariosResponse)
 def supersalarios(
     competencia: CompetenciaQuery,
@@ -170,6 +216,7 @@ def supersalarios(
             ),
         ),
     ] = None,
+    area: AreaQuery = None,
 ) -> SupersalariosResponse:
     """Registros acima de faixas absolutas, por tipo, e recorrência agregada.
 
@@ -177,7 +224,7 @@ def supersalarios(
     toda a série do conjunto e devolve apenas a distribuição agregada — nunca
     matrícula ou nome.
     """
-    return service.supersalarios(competencia, conjunto, faixas)
+    return service.supersalarios(competencia, conjunto, faixas, area)
 
 
 @router.get("/anomalias", response_model=AnomaliasResponse)

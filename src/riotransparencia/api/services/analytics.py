@@ -40,6 +40,14 @@ from typing import Any, TypeVar
 
 import duckdb
 
+from riotransparencia.analytics import mapeamento as mapeamento_mod
+from riotransparencia.analytics.mapeamento import (
+    AREAS,
+    MAPEAMENTO_VERSION,
+    PREFIXOS,
+    Orgao,
+    mapear,
+)
 from riotransparencia.analytics.teto import teto_para
 from riotransparencia.api.errors import (
     ParametroInvalido,
@@ -53,16 +61,22 @@ from riotransparencia.api.schemas import (
     AnomaliaRegistroItem,
     AnomaliasRegistrosResponse,
     AnomaliasResponse,
+    CoberturaMapeamento,
     ComposicaoResponse,
     ComposicaoTipo,
     ConcentracaoResponse,
     DistribuicaoResponse,
     Envelope,
     EnvelopeConjunto,
+    EvolucaoOrgaoResponse,
+    EvolucaoOrgaoSerie,
     EvolucaoTipoResponse,
     EvolucaoTipoSerie,
     FaixaDistribuicao,
     LorenzPonto,
+    MapeamentoInfo,
+    OrgaoItem,
+    OrgaosResponse,
     PercentisDistribuicao,
     PerfilPosicao,
     PerfilResponse,
@@ -143,6 +157,137 @@ _RE_FAIXA_ABERTA = re.compile(r"^(\d+(?:\.\d+)?)\+$")
 _RE_CONJUNTO = re.compile(r"^([a-z0-9_]+)(?:@([0-9]+))?$")
 _RE_LIMITE = re.compile(r"^\d+(?:\.\d+)?$")
 _RE_MATRICULA = re.compile(r"^[0-9A-Za-z._-]{1,32}$")
+_RE_ORGAO_ID = re.compile(r"^[0-9A-Za-z._-]{1,64}$")
+
+# ===========================================================================
+# Mapeamento `SIGLA_UA` → órgão/área (D053)
+# ===========================================================================
+# O mapeamento é por prefixo e versionado. As cláusulas SQL são montadas uma
+# única vez a partir de constantes do módulo de mapeamento: nenhum texto do
+# usuário entra na estrutura da consulta. `Não classificado` é o complemento
+# da união das áreas mapeadas (NOT IN), nunca uma lista de palpites.
+_PREFIXO_SQL = "trim(regexp_extract(sigla_ua, '^([^/]+)', 1))"
+_CONFIANCA_PESO = {"alta": 0, "media": 1, "baixa": 2}
+#: Regra interna de `FUNPREVI (SIGLA)` reutilizada em modo somente leitura.
+#: O módulo de mapeamento está fora do escopo desta entrega e não é alterado.
+_FUNPREVI_SIGLAS: dict[str, tuple[str, str, str]] = getattr(
+    mapeamento_mod, "_FUNPREVI_SIGLAS", {}
+)
+
+
+def _sql_text(value: str) -> str:
+    """Literal SQL de texto; só recebe constantes do mapeamento."""
+    return "'" + str(value).replace("'", "''") + "'"
+
+
+def _peso_orgao(orgao: Orgao) -> tuple[int, int]:
+    """Ordena metadados: melhor confiança primeiro; inferida por último."""
+    return (_CONFIANCA_PESO.get(orgao.confianca, 3), 1 if orgao.inferida else 0)
+
+
+@functools.lru_cache(maxsize=1)
+def _prefixo_orgao() -> dict[str, str]:
+    """Mapa prefixo → `orgao_id` a partir de `PREFIXOS` + regra FUNPREVI."""
+    mapa = {prefixo: orgao.id for prefixo, orgao in PREFIXOS.items()}
+    for sigla, (orgao_id, _nome, _area) in _FUNPREVI_SIGLAS.items():
+        mapa[f"FUNPREVI ({sigla})"] = orgao_id
+    return mapa
+
+
+@functools.lru_cache(maxsize=1)
+def _orgaos_meta() -> dict[str, Orgao]:
+    """Metadados por `orgao_id`, preferindo a evidência de maior confiança."""
+    meta: dict[str, Orgao] = {}
+    for prefixo in _prefixo_orgao():
+        orgao = mapear(prefixo).orgao
+        atual = meta.get(orgao.id)
+        if atual is None or _peso_orgao(orgao) < _peso_orgao(atual):
+            meta[orgao.id] = orgao
+    meta["NAO-MAPEADO"] = mapear("").orgao
+    return meta
+
+
+def _meta_orgao(orgao_id: str) -> Orgao | None:
+    return _orgaos_meta().get(orgao_id)
+
+
+@functools.lru_cache(maxsize=1)
+def _prefixos_por_area() -> dict[str, tuple[str, ...]]:
+    """Prefixos que compõem cada área, derivados do mapeamento."""
+    acumulado: dict[str, set[str]] = {area: set() for area in AREAS}
+    for prefixo, orgao in PREFIXOS.items():
+        if orgao.area in acumulado:
+            acumulado[orgao.area].add(prefixo)
+    for sigla, (_orgao_id, _nome, area) in _FUNPREVI_SIGLAS.items():
+        if area in acumulado:
+            acumulado[area].add(f"FUNPREVI ({sigla})")
+    return {area: tuple(sorted(prefixos)) for area, prefixos in acumulado.items()}
+
+
+@functools.lru_cache(maxsize=1)
+def _areas_com_inferencia() -> frozenset[str]:
+    """Áreas cuja lista inclui prefixo de classificação inferida (`E`, `S`)."""
+    return frozenset(
+        area
+        for area, prefixos in _prefixos_por_area().items()
+        if any(mapear(prefixo).orgao.inferida for prefixo in prefixos)
+    )
+
+
+@functools.lru_cache(maxsize=1)
+def _area_condicoes() -> dict[str, str]:
+    """Predicado SQL de cada área, com literais fixos do mapeamento."""
+    por_area = _prefixos_por_area()
+    mapeadas = sorted(
+        {prefixo for area in AREAS if area != "Não classificado" for prefixo in por_area[area]}
+    )
+    condicoes: dict[str, str] = {}
+    for area in AREAS:
+        if area == "Não classificado":
+            # NOT IN com a união das áreas mapeadas. A subquery de VALUES vira
+            # anti-join hash no DuckDB e evita avaliar ~30 igualdades por linha.
+            valores = ", ".join(f"({_sql_text(prefixo)})" for prefixo in mapeadas)
+            condicoes[area] = (
+                f"{_PREFIXO_SQL} NOT IN ("
+                f"SELECT * FROM (VALUES {valores}) AS mapeadas(prefixo))"
+            )
+        else:
+            lista = ", ".join(_sql_text(prefixo) for prefixo in por_area[area])
+            condicoes[area] = f"{_PREFIXO_SQL} IN ({lista})"
+    return condicoes
+
+
+def _condicao_area(area: str | None) -> str:
+    """Fragmento ` AND ...` para o recorte de área (vazio quando ausente)."""
+    if area is None:
+        return ""
+    return f" AND {_area_condicoes()[area]}"
+
+
+@functools.lru_cache(maxsize=1)
+def _orgao_case_sql() -> str:
+    """Expressão SQL fixa prefixo → `orgao_id`; não mapeado vira NAO-MAPEADO."""
+    ramos = " ".join(
+        f"WHEN {_PREFIXO_SQL} = {_sql_text(prefixo)} THEN {_sql_text(orgao_id)}"
+        for prefixo, orgao_id in sorted(_prefixo_orgao().items())
+    )
+    return f"CASE {ramos} ELSE {_sql_text('NAO-MAPEADO')} END"
+
+
+def _categoria_cobertura(prefixo: str) -> str:
+    """Classifica um prefixo nas quatro faixas exclusivas da cobertura."""
+    mapeado = mapear(prefixo)
+    if not mapeado.mapeado:
+        return "nao_mapeado"
+    if mapeado.orgao.inferida:
+        return "inferido"
+    if mapeado.orgao.confianca == "alta":
+        return "mapeado_alta"
+    return "mapeado_media"
+
+
+def _mapeamento_info() -> dict[str, str]:
+    return {"id": "mapeamento_ua", "versao": MAPEAMENTO_VERSION}
 
 
 class _TTLCache:
@@ -349,6 +494,27 @@ class AnalyticsService:
             raise ParametroInvalido("'de' deve ser menor ou igual a 'ate'.", campo="de")
         return de, ate
 
+    def _validar_area(self, area: str | None) -> str | None:
+        """Aceita apenas as cinco áreas do mapeamento; desconhecida é 422."""
+        if area is None:
+            return None
+        texto = area.strip()
+        if texto not in AREAS:
+            raise ParametroInvalido(
+                "area deve ser uma das áreas do mapeamento: " + ", ".join(AREAS) + ".",
+                campo="area",
+            )
+        return texto
+
+    def _avisos_area(self, area: str | None) -> list[str]:
+        """Sinaliza quando o recorte inclui classificação inferida (`E`/`S`)."""
+        if area is not None and area in _areas_com_inferencia():
+            return ["area_inclui_classificacao_inferida"]
+        return []
+
+    def _filtros_mapeamento(self, area: str | None) -> dict[str, Any]:
+        return {"area": area, "mapeamento": _mapeamento_info()}
+
     def _etl_run_ids(self, competencias: list[str]) -> list[str]:
         if not competencias:
             return []
@@ -392,19 +558,27 @@ class AnalyticsService:
 
     # --------------------------------------------------------------- 1) resumo
     @_resiliente
-    def resumo(self, competencia: str, conjunto: str | None) -> ResumoResponse:
+    def resumo(
+        self, competencia: str, conjunto: str | None, area: str | None = None
+    ) -> ResumoResponse:
         """Agregados de uma competência no conjunto declarado (rota agregada)."""
         competencia = self._validar_competencia(competencia)
         conjunto_id, conjunto_versao = self._resolver_conjunto(conjunto)
-        chave = ("resumo", competencia, conjunto_id, conjunto_versao)
+        area = self._validar_area(area)
+        chave = ("resumo", competencia, conjunto_id, conjunto_versao, area)
         return self._cache.get_or_set(
-            chave, lambda: self._calcular_resumo(competencia, conjunto_id, conjunto_versao)
+            chave,
+            lambda: self._calcular_resumo(competencia, conjunto_id, conjunto_versao, area),
         )
 
     def _calcular_resumo(
-        self, competencia: str, conjunto_id: str, conjunto_versao: int
+        self,
+        competencia: str,
+        conjunto_id: str,
+        conjunto_versao: int,
+        area: str | None = None,
     ) -> ResumoResponse:
-        sql = """
+        sql = f"""
             SELECT count(*) AS registros,
                    count(DISTINCT matricula) AS matriculas_distintas,
                    COALESCE(sum(valor_bruto), 0) AS soma_bruto,
@@ -416,7 +590,7 @@ class AnalyticsService:
                    count(*) FILTER (WHERE multiplos_registros) AS chave_multipla,
                    quantile_cont(valor_bruto, [0.5, 0.75, 0.9, 0.95, 0.99]) AS quantis
               FROM v_folha_conjunto
-             WHERE conjunto_id = ? AND conjunto_versao = ? AND competencia = ?
+             WHERE conjunto_id = ? AND conjunto_versao = ? AND competencia = ?{_condicao_area(area)}
         """
         linha = self.session.query(sql, [conjunto_id, conjunto_versao, int(competencia)])[0]
         quantis = list(linha[9] or [None] * 5)
@@ -426,6 +600,7 @@ class AnalyticsService:
         avisos: list[str] = []
         if int(linha[0]) == 0:
             avisos.append(f"conjunto_sem_registros:{conjunto_id}@{conjunto_versao}")
+        avisos.extend(self._avisos_area(area))
 
         envelope = self._envelope(
             [competencia],
@@ -434,6 +609,7 @@ class AnalyticsService:
                 "competencia": competencia,
                 "conjunto": conjunto_id,
                 "conjunto_versao": conjunto_versao,
+                **self._filtros_mapeamento(area),
             },
             [
                 (
@@ -475,27 +651,43 @@ class AnalyticsService:
 
     # ---------------------------------------------------------------- 2) série
     @_resiliente
-    def serie(self, conjunto: str | None, metrica: str, de: str, ate: str) -> SerieResponse:
+    def serie(
+        self,
+        conjunto: str | None,
+        metrica: str,
+        de: str,
+        ate: str,
+        area: str | None = None,
+    ) -> SerieResponse:
         """Série por competência para uma métrica e um conjunto."""
         if metrica not in METRICAS_SERIE:
             raise ParametroInvalido(f"métrica desconhecida: {metrica!r}.", campo="metrica")
         conjunto_id, conjunto_versao = self._resolver_conjunto(conjunto)
         de, ate = self._validar_periodo(de, ate)
-        chave = ("serie", conjunto_id, conjunto_versao, metrica, de, ate)
+        area = self._validar_area(area)
+        chave = ("serie", conjunto_id, conjunto_versao, metrica, de, ate, area)
         return self._cache.get_or_set(
             chave,
-            lambda: self._calcular_serie(conjunto_id, conjunto_versao, metrica, de, ate),
+            lambda: self._calcular_serie(
+                conjunto_id, conjunto_versao, metrica, de, ate, area
+            ),
         )
 
     def _calcular_serie(
-        self, conjunto_id: str, conjunto_versao: int, metrica: str, de: str, ate: str
+        self,
+        conjunto_id: str,
+        conjunto_versao: int,
+        metrica: str,
+        de: str,
+        ate: str,
+        area: str | None = None,
     ) -> SerieResponse:
         expressao, monetaria = METRICAS_SERIE[metrica]
         sql = f"""
             SELECT competencia, {expressao} AS valor
               FROM v_folha_conjunto
              WHERE conjunto_id = ? AND conjunto_versao = ?
-               AND competencia BETWEEN ? AND ?
+               AND competencia BETWEEN ? AND ?{_condicao_area(area)}
              GROUP BY competencia
              ORDER BY competencia
         """
@@ -508,7 +700,9 @@ class AnalyticsService:
             for linha in linhas
         ]
         competencias = [ponto.competencia for ponto in pontos]
-        avisos = [] if pontos else [f"sem_registros:{conjunto_id}@{conjunto_versao}"]
+        avisos = self._avisos_area(area)
+        if not pontos:
+            avisos.insert(0, f"sem_registros:{conjunto_id}@{conjunto_versao}")
         envelope = self._envelope(
             competencias,
             (conjunto_id, conjunto_versao),
@@ -518,6 +712,7 @@ class AnalyticsService:
                 "metrica": metrica,
                 "de": de,
                 "ate": ate,
+                **self._filtros_mapeamento(area),
             },
             [
                 (
@@ -669,7 +864,12 @@ class AnalyticsService:
     # -------------------------------------------------------------- 4) ranking
     @_resiliente
     def ranking(
-        self, competencia: str, conjunto: str | None, limite: int, ordem: str
+        self,
+        competencia: str,
+        conjunto: str | None,
+        limite: int,
+        ordem: str,
+        area: str | None = None,
     ) -> RankingResponse:
         """Porta detalhada (D023): registros individuais, uso apenas local."""
         competencia = self._validar_competencia(competencia)
@@ -678,11 +878,12 @@ class AnalyticsService:
             raise ParametroInvalido(f"ordem desconhecida: {ordem!r}.", campo="ordem")
         if not 1 <= limite <= 500:
             raise ParametroInvalido("limite deve estar entre 1 e 500.", campo="limite")
-        chave = ("ranking", competencia, conjunto_id, conjunto_versao, limite, ordem)
+        area = self._validar_area(area)
+        chave = ("ranking", competencia, conjunto_id, conjunto_versao, limite, ordem, area)
         return self._cache.get_or_set(
             chave,
             lambda: self._calcular_ranking(
-                competencia, conjunto_id, conjunto_versao, limite, ordem
+                competencia, conjunto_id, conjunto_versao, limite, ordem, area
             ),
         )
 
@@ -693,13 +894,14 @@ class AnalyticsService:
         conjunto_versao: int,
         limite: int,
         ordem: str,
+        area: str | None = None,
     ) -> RankingResponse:
         ordenacao = _ORDEM_RANKING[ordem]
         sql = f"""
             SELECT nome, matricula, sigla_ua, tipo_folha,
                    valor_bruto, valor_liquido, registros_na_chave
               FROM v_folha_conjunto
-             WHERE conjunto_id = ? AND conjunto_versao = ? AND competencia = ?
+             WHERE conjunto_id = ? AND conjunto_versao = ? AND competencia = ?{_condicao_area(area)}
              ORDER BY {ordenacao}, source_line
              LIMIT ?
         """
@@ -728,6 +930,7 @@ class AnalyticsService:
                 "conjunto_versao": conjunto_versao,
                 "limite": limite,
                 "ordem": ordem,
+                **self._filtros_mapeamento(area),
             },
             [
                 (
@@ -744,7 +947,9 @@ class AnalyticsService:
                 ),
             ],
         )
-        return RankingResponse(itens=itens, envelope=envelope, avisos=[])
+        return RankingResponse(
+            itens=itens, envelope=envelope, avisos=self._avisos_area(area)
+        )
 
     # -------------------------------------------------------- 5) concentração
     @_resiliente
@@ -1061,20 +1266,344 @@ class AnalyticsService:
         )
         return EvolucaoTipoResponse(series=series, envelope=envelope, avisos=avisos)
 
+    # ---------------------------------------------- 7b) recorte por órgão (D053)
+    @_resiliente
+    def orgaos(self, competencia: str, conjunto: str | None) -> OrgaosResponse:
+        """Agregado por órgão na competência, com cobertura do mapeamento."""
+        competencia = self._validar_competencia(competencia)
+        conjunto_id, conjunto_versao = self._resolver_conjunto(conjunto)
+        chave = ("orgaos", competencia, conjunto_id, conjunto_versao)
+        return self._cache.get_or_set(
+            chave, lambda: self._calcular_orgaos(competencia, conjunto_id, conjunto_versao)
+        )
+
+    def _prefixos_da_competencia(
+        self, competencia: str, conjunto_id: str, conjunto_versao: int
+    ) -> list[tuple[str, int]]:
+        """Contagem por prefixo de `SIGLA_UA` na competência (≤ 226 linhas)."""
+        sql = f"""
+            SELECT {_PREFIXO_SQL} AS prefixo, count(*) AS registros
+              FROM v_folha_conjunto
+             WHERE conjunto_id = ? AND conjunto_versao = ? AND competencia = ?
+             GROUP BY 1
+        """
+        linhas = self.session.query(
+            sql, [conjunto_id, conjunto_versao, int(competencia)]
+        )
+        return [(str(prefixo), int(registros)) for prefixo, registros in linhas]
+
+    @staticmethod
+    def _cobertura(prefixos: list[tuple[str, int]]) -> CoberturaMapeamento:
+        contagens = {
+            "mapeado_alta": 0,
+            "mapeado_media": 0,
+            "inferido": 0,
+            "nao_mapeado": 0,
+        }
+        for prefixo, registros in prefixos:
+            contagens[_categoria_cobertura(prefixo)] += registros
+        return CoberturaMapeamento(
+            **contagens,
+            registros_total=sum(contagens.values()),
+        )
+
+    @staticmethod
+    def _meta_dos_prefixos(
+        prefixos: list[tuple[str, int]],
+    ) -> dict[str, Orgao]:
+        """Metadados por órgão considerando apenas os prefixos presentes.
+
+        Evita reportar confiança alta vinda de um prefixo que não contribuiu:
+        se só `PG` (média) aparece, o item PGM é `media` mesmo que exista
+        `FUNPREVI (PGM)` com confiança alta em outra competência.
+        """
+        meta: dict[str, Orgao] = {}
+        for prefixo, _registros in prefixos:
+            mapeado = mapear(prefixo)
+            orgao_id = mapeado.orgao.id if mapeado.mapeado else "NAO-MAPEADO"
+            orgao = mapeado.orgao if mapeado.mapeado else mapear("").orgao
+            atual = meta.get(orgao_id)
+            if atual is None or _peso_orgao(orgao) < _peso_orgao(atual):
+                meta[orgao_id] = orgao
+        return meta
+
+    def _calcular_orgaos(
+        self, competencia: str, conjunto_id: str, conjunto_versao: int
+    ) -> OrgaosResponse:
+        # CASE code-owned: cada prefixo conhecido vira um órgão; o resto cai em
+        # NAO-MAPEADO. `count(DISTINCT matricula)` é por órgão, nunca somado
+        # entre prefixos (evita contar a mesma matrícula duas vezes).
+        sql = f"""
+            SELECT {_orgao_case_sql()} AS orgao_id,
+                   count(*) AS registros,
+                   count(DISTINCT matricula) AS matriculas_distintas,
+                   COALESCE(sum(valor_bruto), 0) AS soma_bruto
+              FROM v_folha_conjunto
+             WHERE conjunto_id = ? AND conjunto_versao = ? AND competencia = ?
+             GROUP BY 1
+        """
+        linhas = self.session.query(
+            sql, [conjunto_id, conjunto_versao, int(competencia)]
+        )
+        prefixos = self._prefixos_da_competencia(
+            competencia, conjunto_id, conjunto_versao
+        )
+        meta_por_orgao = self._meta_dos_prefixos(prefixos)
+        total_soma = sum((linha[3] for linha in linhas), Decimal(0))
+        itens: list[OrgaoItem] = []
+        for orgao_id, registros, matriculas, soma in linhas:
+            meta = meta_por_orgao.get(str(orgao_id))
+            if meta is None:  # pragma: no cover - CASE só devolve ids do módulo
+                continue
+            participacao = (
+                round(float(soma) / float(total_soma), 6) if total_soma else 0.0
+            )
+            itens.append(
+                OrgaoItem(
+                    orgao_id=str(orgao_id),
+                    orgao=meta.nome,
+                    area=meta.area,
+                    confianca=meta.confianca,
+                    inferida=meta.inferida,
+                    registros=int(registros),
+                    matriculas_distintas=int(matriculas),
+                    soma_bruto=_money(soma) or "0",
+                    participacao=participacao,
+                )
+            )
+        itens.sort(key=lambda item: (-item.registros, item.orgao_id))
+        cobertura = self._cobertura(prefixos)
+
+        avisos: list[str] = []
+        if cobertura.registros_total == 0:
+            avisos.append(f"conjunto_sem_registros:{conjunto_id}@{conjunto_versao}")
+        if cobertura.nao_mapeado:
+            avisos.append(f"nao_mapeado_registros:{cobertura.nao_mapeado}")
+        if cobertura.inferido:
+            avisos.append(f"classificacao_inferida_registros:{cobertura.inferido}")
+
+        envelope = self._envelope(
+            [competencia],
+            (conjunto_id, conjunto_versao),
+            {
+                "competencia": competencia,
+                "conjunto": conjunto_id,
+                "conjunto_versao": conjunto_versao,
+                "mapeamento": _mapeamento_info(),
+            },
+            [
+                (
+                    "o mapeamento é por prefixo de SIGLA_UA, versionado e com confiança "
+                    "explícita; prefixos sem evidência ficam em 'Não classificado' (D053)."
+                ),
+                (
+                    "as classificações inferidas de 'E' (rede escolar) e 'S' (rede de saúde) "
+                    "são plausíveis, mas não são fato documentado e aparecem com inferida=true."
+                ),
+                (
+                    "SIGLA_UA mede lotação em UA, não força de trabalho do órgão; a mesma "
+                    "unidade pode aparecer em mais de um órgão."
+                ),
+                (
+                    "matrícula distinta não identifica pessoa; registros são linhas de "
+                    "pagamento e a multiplicidade de chave é preservada (D025/D027)."
+                ),
+                (
+                    "participação é a fração da soma bruta da competência no conjunto "
+                    "declarado, calculada com todos os órgãos, inclusive NAO-MAPEADO."
+                ),
+                "volume ou concentração em um órgão não é irregularidade (AGENTS.md §4).",
+            ],
+        )
+        return OrgaosResponse(
+            competencia=competencia,
+            orgaos=itens,
+            cobertura=cobertura,
+            mapeamento=MapeamentoInfo(id="mapeamento_ua", versao=MAPEAMENTO_VERSION),
+            envelope=envelope,
+            avisos=avisos,
+        )
+
+    @_resiliente
+    def evolucao_orgao(
+        self,
+        de: str,
+        ate: str,
+        conjunto: str | None,
+        metrica: str,
+        orgaos: str,
+    ) -> EvolucaoOrgaoResponse:
+        """Séries paralelas de até cinco órgãos no período."""
+        if metrica not in METRICAS_EVOLUCAO:
+            raise ParametroInvalido(f"métrica desconhecida: {metrica!r}.", campo="metrica")
+        de, ate = self._validar_periodo(de, ate)
+        conjunto_id, conjunto_versao = self._resolver_conjunto(conjunto)
+        lista = self._parse_orgaos(orgaos)
+        chave = (
+            "evolucao-orgao",
+            conjunto_id,
+            conjunto_versao,
+            metrica,
+            de,
+            ate,
+            tuple(lista),
+        )
+        return self._cache.get_or_set(
+            chave,
+            lambda: self._calcular_evolucao_orgao(
+                de, ate, conjunto_id, conjunto_versao, metrica, lista
+            ),
+        )
+
+    def _parse_orgaos(self, orgaos: str) -> list[str]:
+        tokens = [token.strip() for token in (orgaos or "").split(",")]
+        if not tokens or any(not token for token in tokens):
+            raise ParametroInvalido(
+                "orgaos deve ser uma lista de identificadores separada por vírgulas.",
+                campo="orgaos",
+            )
+        unicos: list[str] = []
+        for token in tokens:
+            if _RE_ORGAO_ID.match(token) is None:
+                raise ParametroInvalido(
+                    f"identificador de órgão inválido: {token!r}.", campo="orgaos"
+                )
+            if token not in unicos:
+                unicos.append(token)
+        if len(unicos) > 5:
+            raise ParametroInvalido("no máximo 5 órgãos por chamada.", campo="orgaos")
+        return unicos
+
+    def _calcular_evolucao_orgao(
+        self,
+        de: str,
+        ate: str,
+        conjunto_id: str,
+        conjunto_versao: int,
+        metrica: str,
+        orgaos: list[str],
+    ) -> EvolucaoOrgaoResponse:
+        expressao, monetaria = METRICAS_EVOLUCAO[metrica]
+        # Agrega por competência e prefixo (≤ 226 grupos): a soma por órgão é
+        # feita em Decimal no Python, sem consolidar matrícula nem chave.
+        sql = f"""
+            SELECT competencia,
+                   {_PREFIXO_SQL} AS prefixo,
+                   {expressao} AS valor
+              FROM v_folha_conjunto
+             WHERE conjunto_id = ? AND conjunto_versao = ?
+               AND competencia BETWEEN ? AND ?
+             GROUP BY 1, 2
+             ORDER BY 1
+        """
+        linhas = self.session.query(
+            sql, [conjunto_id, conjunto_versao, int(de), int(ate)]
+        )
+        por_orgao: dict[str, dict[str, Any]] = {orgao_id: {} for orgao_id in orgaos}
+        for competencia, prefixo, valor in linhas:
+            mapeado = mapear(str(prefixo))
+            orgao_id = mapeado.orgao.id if mapeado.mapeado else "NAO-MAPEADO"
+            if orgao_id not in por_orgao:
+                continue
+            competencia_texto = _competencia_str(competencia)
+            atual = por_orgao[orgao_id].get(competencia_texto)
+            if monetaria:
+                valor_decimal = valor if isinstance(valor, Decimal) else Decimal(str(valor))
+                por_orgao[orgao_id][competencia_texto] = (
+                    atual or Decimal(0)
+                ) + valor_decimal
+            else:
+                por_orgao[orgao_id][competencia_texto] = int(atual or 0) + int(valor)
+
+        series: list[EvolucaoOrgaoSerie] = []
+        avisos: list[str] = []
+        for orgao_id in orgaos:
+            meta = _meta_orgao(orgao_id)
+            if meta is None:
+                avisos.append(f"orgao_desconhecido:{orgao_id}")
+                nome, area, inferida = orgao_id, "Não classificado", False
+            else:
+                nome, area, inferida = meta.nome, meta.area, meta.inferida
+            valores = por_orgao[orgao_id]
+            if not valores:
+                avisos.append(f"orgao_sem_dados:{orgao_id}")
+            pontos = [
+                SeriePonto(
+                    competencia=competencia,
+                    valor=_money(valor) if monetaria else int(valor),
+                )
+                for competencia, valor in sorted(valores.items())
+            ]
+            series.append(
+                EvolucaoOrgaoSerie(
+                    orgao_id=orgao_id,
+                    orgao=nome,
+                    area=area,
+                    inferida=inferida,
+                    pontos=pontos,
+                )
+            )
+
+        competencias = sorted(
+            {ponto.competencia for serie in series for ponto in serie.pontos}
+        )
+        envelope = self._envelope(
+            competencias,
+            (conjunto_id, conjunto_versao),
+            {
+                "de": de,
+                "ate": ate,
+                "conjunto": conjunto_id,
+                "conjunto_versao": conjunto_versao,
+                "metrica": metrica,
+                "orgaos": orgaos,
+                "mapeamento": _mapeamento_info(),
+            },
+            [
+                (
+                    "as séries são paralelas e não devem ser somadas entre órgãos: a "
+                    "mesma matrícula pode ter mais de um vínculo e a chave não é "
+                    "consolidada (D025/D027)."
+                ),
+                (
+                    "órgão sem dados no período devolve série vazia com aviso; nenhum "
+                    "zero é inventado e nenhum mês é interpolado."
+                ),
+                (
+                    "o mapeamento é por prefixo de SIGLA_UA e inclui classificação "
+                    "inferida ('E'/'S') quando a área correspondente é usada (D053)."
+                ),
+                "valor elevado não é irregularidade (AGENTS.md §4).",
+            ],
+        )
+        return EvolucaoOrgaoResponse(series=series, envelope=envelope, avisos=avisos)
+
     # ------------------------------------------------- 8) supersalários (agregada)
     @_resiliente
     def supersalarios(
-        self, competencia: str, conjunto: str | None, faixas: str | None
+        self,
+        competencia: str,
+        conjunto: str | None,
+        faixas: str | None,
+        area: str | None = None,
     ) -> SupersalariosResponse:
         """Faixas absolutas de valor bruto e recorrência na série do conjunto."""
         competencia = self._validar_competencia(competencia)
         conjunto_id, conjunto_versao = self._resolver_conjunto(conjunto)
         limites = self._parse_limites_supersalario(faixas)
-        chave = ("supersalarios", competencia, conjunto_id, conjunto_versao, tuple(limites))
+        area = self._validar_area(area)
+        chave = (
+            "supersalarios",
+            competencia,
+            conjunto_id,
+            conjunto_versao,
+            tuple(limites),
+            area,
+        )
         return self._cache.get_or_set(
             chave,
             lambda: self._calcular_supersalarios(
-                competencia, conjunto_id, conjunto_versao, limites
+                competencia, conjunto_id, conjunto_versao, limites, area
             ),
         )
 
@@ -1112,7 +1641,9 @@ class AnalyticsService:
         conjunto_id: str,
         conjunto_versao: int,
         limites: list[Decimal],
+        area: str | None = None,
     ) -> SupersalariosResponse:
+        filtro_area = _condicao_area(area)
         faixa_select: list[str] = []
         faixa_params: list[Any] = []
         for indice, limite in enumerate(limites):
@@ -1133,7 +1664,7 @@ class AnalyticsService:
             WITH base AS (
                 SELECT matricula, tipo_folha, valor_bruto
                   FROM v_folha_conjunto
-                 WHERE conjunto_id = ? AND conjunto_versao = ? AND competencia = ?
+                 WHERE conjunto_id = ? AND conjunto_versao = ? AND competencia = ?{filtro_area}
             ),
             tot AS (
                 SELECT count(*) AS n, COALESCE(sum(valor_bruto), 0) AS soma_total
@@ -1157,7 +1688,7 @@ class AnalyticsService:
                         SELECT matricula, count(DISTINCT competencia) AS vezes
                           FROM v_folha_conjunto
                          WHERE conjunto_id = ? AND conjunto_versao = ?
-                           AND valor_bruto >= ?
+                           AND valor_bruto >= ?{filtro_area}
                          GROUP BY matricula
                   )
                  GROUP BY vezes
@@ -1243,6 +1774,7 @@ class AnalyticsService:
             avisos.append(f"conjunto_sem_registros:{conjunto_id}@{conjunto_versao}")
         elif not distribuicao:
             avisos.append(f"sem_recorrencia_acima_da_faixa_base:{faixa_base}")
+        avisos.extend(self._avisos_area(area))
 
         competencias = self._competencias_do_conjunto(conjunto_id, conjunto_versao)
         envelope = self._envelope(
@@ -1256,6 +1788,7 @@ class AnalyticsService:
                 "faixa_base": faixa_base,
                 "por_tipo_base": faixa_base,
                 "comparacao": "valor_bruto_maior_ou_igual",
+                **self._filtros_mapeamento(area),
             },
             [
                 (

@@ -10,6 +10,23 @@ from pathlib import Path
 _FORMAT = "%(asctime)s %(levelname)-7s %(name)s: %(message)s"
 
 
+class SafeRotatingFileHandler(RotatingFileHandler):
+    """Rotação tolerante a arquivo em uso por outro processo.
+
+    No Windows, dois processos (API + CLI, ou duas execuções) gravando no mesmo
+    ``app.log`` fazem a rotação falhar com ``PermissionError``; o ``logging``
+    então imprime um traceback em stderr a cada registro. Aqui a falha de
+    rotação é ignorada: o arquivo continua sendo escrito até a próxima tentativa
+    que conseguir rotacionar. Nenhum registro é perdido por causa disso.
+    """
+
+    def doRollover(self) -> None:  # pragma: no cover - exercitado por teste dedicado
+        try:
+            super().doRollover()
+        except OSError:
+            pass
+
+
 def setup_logging(
     level: str = "INFO",
     logs_dir: Path | None = None,
@@ -34,7 +51,7 @@ def setup_logging(
         handlers.append(logging.StreamHandler(sys.stderr if use_stderr else sys.stdout))
     if logs_dir is not None:
         logs_dir.mkdir(parents=True, exist_ok=True)
-        file_handler = RotatingFileHandler(
+        file_handler = SafeRotatingFileHandler(
             logs_dir / "app.log",
             maxBytes=2_000_000,
             backupCount=5,
@@ -47,4 +64,7 @@ def setup_logging(
         root.addHandler(handler)
 
     root.setLevel(level.upper())
+    # Clientes HTTP não precisam registrar cada requisição local em INFO.
+    logging.getLogger("httpx").setLevel(logging.WARNING)
+    logging.getLogger("httpcore").setLevel(logging.WARNING)
     root._rio_configured = True  # type: ignore[attr-defined]

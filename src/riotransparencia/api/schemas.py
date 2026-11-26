@@ -428,6 +428,89 @@ class EvolucaoTipoResponse(_Modelo):
 
 
 # ===========================================================================
+# Recorte por órgão/área — `mapeamento_ua@1` (D053)
+# ===========================================================================
+# O mapeamento é por prefixo de `SIGLA_UA`, versionado e com confiança
+# explícita. Nenhum modelo abaixo expõe nome ou matrícula.
+
+
+class MapeamentoInfo(_Modelo):
+    """Identificador e versão do mapeamento aplicado ao recorte."""
+
+    id: str = Field(description="Identificador fixo do mapeamento (mapeamento_ua).")
+    versao: str = Field(description="Versão publicada do mapeamento.")
+
+
+class OrgaoItem(_Modelo):
+    """Agregado de um órgão na competência (grão: registro de pagamento).
+
+    ``orgao`` é o nome do órgão, nunca nome de pessoa. ``matriculas_distintas``
+    conta valores distintos de ``matricula`` no órgão e não identifica pessoa.
+    """
+
+    orgao_id: str
+    orgao: str
+    area: str
+    confianca: str = Field(description="Confiança do mapeamento: alta, media ou baixa.")
+    inferida: bool = Field(description="True quando a classificação é inferida, não factual.")
+    registros: int
+    matriculas_distintas: int
+    soma_bruto: str = Field(description="Soma do valor bruto como string decimal.")
+    participacao: float = Field(
+        description="Fração da soma bruta da competência no conjunto (0 a 1)."
+    )
+
+
+class CoberturaMapeamento(_Modelo):
+    """Cobertura do mapeamento em registros da competência.
+
+    Os quatro recortes são mutuamente exclusivos e somam ``registros_total``.
+    ``inferido`` reúne as classificações de área marcadas com ``inferida=true``
+    (prefixos ``E`` e ``S``), que nunca são fato documentado.
+    """
+
+    mapeado_alta: int
+    mapeado_media: int
+    inferido: int
+    nao_mapeado: int
+    registros_total: int
+
+
+class OrgaosResponse(_Modelo):
+    """``GET /api/analytics/orgaos`` — recorte por órgão e cobertura do mapeamento.
+
+    Órgãos sem prefixo documentado aparecem como um único item
+    ``orgao_id="NAO-MAPEADO"``; nada é escondido. A ordem é por registros
+    decrescente.
+    """
+
+    competencia: str
+    orgaos: list[OrgaoItem]
+    cobertura: CoberturaMapeamento
+    mapeamento: MapeamentoInfo
+    envelope: Envelope
+    avisos: list[str] = Field(default_factory=list)
+
+
+class EvolucaoOrgaoSerie(_Modelo):
+    """Série de um órgão no período; ``pontos`` vazio quando não há dados."""
+
+    orgao_id: str
+    orgao: str
+    area: str
+    inferida: bool
+    pontos: list[SeriePonto]
+
+
+class EvolucaoOrgaoResponse(_Modelo):
+    """``GET /api/analytics/evolucao-orgao`` — séries paralelas de até 5 órgãos."""
+
+    series: list[EvolucaoOrgaoSerie]
+    envelope: Envelope
+    avisos: list[str] = Field(default_factory=list)
+
+
+# ===========================================================================
 # Analíticos (Fase 6) — supersalários, anomalias, teto e perfil (D019/D023)
 # ===========================================================================
 
