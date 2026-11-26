@@ -229,7 +229,9 @@ grão mensal e isso é declarado no envelope. A classificação usa o `valor_bru
 **sobreponíveis**: `acima_do_teto` (bruto > teto), `com_desconto_excedente_teto` (`DESCONTOS
 EXCEDENTE DE TETO` > 0, sinal da própria fonte) e `dentro`. Como a fonte não informa quais parcelas
 considera no teto, o resultado é **indicativo**, nunca conclusão jurídica. Em 202610 (`folha_mensal`):
-759 acima do teto e 344 com desconto excedente.
+759 acima do teto e 344 com desconto excedente; **462 acima do teto sem qualquer desconto** e **47
+com desconto e bruto abaixo do teto** — evidência de que a base do teto não é o valor bruto
+reportado (`docs/DATA_SOURCES.md` §6.4).
 
 ## D056 — 2026-11-26 — Anomalias: IQR e z-score sobre registros, com limites explícitos
 Métodos implementados como funções puras e espelhados no SQL (quantil por interpolação linear,

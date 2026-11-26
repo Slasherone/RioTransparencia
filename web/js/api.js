@@ -145,6 +145,20 @@ export const api = {
     request('/analytics/composicao', { params: { competencia } }),
   getAnalyticsEvolucaoTipo: ({ de, ate, tipos, metrica }) =>
     request('/analytics/evolucao-tipo', { params: { de, ate, tipos, metrica } }),
+
+  // Fase 6 — supersalários, anomalias, teto e perfil (D023/D046).
+  getAnalyticsSupersalarios: ({ competencia, conjunto, faixas }) =>
+    request('/analytics/supersalarios', { params: { competencia, conjunto, faixas } }),
+  getAnalyticsAnomalias: ({ competencia, conjunto, metodo, limiar }) =>
+    request('/analytics/anomalias', { params: { competencia, conjunto, metodo, limiar } }),
+  getAnalyticsAnomaliasRegistros: ({ competencia, conjunto, metodo, limiar, limite }) =>
+    request('/analytics/anomalias/registros', {
+      params: { competencia, conjunto, metodo, limiar, limite },
+    }),
+  getAnalyticsTeto: ({ competencia, conjunto }) =>
+    request('/analytics/teto', { params: { competencia, conjunto } }),
+  getAnalyticsPerfil: ({ matricula, conjunto, limite_competencias }) =>
+    request('/analytics/perfil', { params: { matricula, conjunto, limite_competencias } }),
 };
 
 export const API_TIMEOUT = DEFAULT_TIMEOUT;

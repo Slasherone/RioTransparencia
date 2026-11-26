@@ -86,14 +86,43 @@ export function badgeConjunto(id) {
   return `<span class="badge badge-warn">${escapeHtml(id ?? 'sem conjunto')}</span>`;
 }
 
+const AVISO_PATTERNS = [
+  [/^multiplos_vinculos:(\d+)$/, (m) => `${nInt(m[1])} ${Number(m[1]) === 1 ? 'vínculo observado' : 'vínculos observados'} — não consolidados.`],
+  [/^registros_em_chave_multipla:(\d+)$/, (m) => `${nInt(m[1])} ${Number(m[1]) === 1 ? 'registro compartilha' : 'registros compartilham'} chave com outros registros; a multiplicidade é preservada.`],
+  [/^liquido_negativo:(\d+)$/, (m) => `${nInt(m[1])} ${Number(m[1]) === 1 ? 'registro com líquido negativo' : 'registros com líquido negativo'} — valor válido, preservado e não corrigido.`],
+  [/^historico_limitado:(\d+)$/, (m) => `Histórico limitado às ${nInt(m[1])} competências mais recentes em que a matrícula aparece.`],
+  [/^teto_presumido:.*$/, () => 'Teto de 2026 presumido: nenhuma norma nova localizada; confiança média.'],
+  [/^sem_outliers_no_metodo:(\w+)$/, (m) => `Nenhum outlier marcado pelo método ${m[1]} com o limiar aplicado.`],
+  [/^desvio_padrao_zero_sem_outliers$/, () => 'Desvio-padrão zero: z-score não produz outliers.'],
+  [/^conjunto_sem_registros:(.+)$/, (m) => `O conjunto ${m[1]} não possui registros nesta competência.`],
+  [/^sem_recorrencia_acima_da_faixa_base:(.+)$/, (m) => `Nenhuma matrícula acima da faixa base ${m[1]} na série do conjunto.`],
+  [/^sem_faixas_retornadas$/, () => 'A API não retornou faixas para este recorte.'],
+];
+
+/** Traduz códigos de aviso conhecidos da API sem esconder o código original. */
+export function avisoLabel(aviso) {
+  const raw = String(aviso ?? '');
+  for (const [pattern, build] of AVISO_PATTERNS) {
+    const match = pattern.exec(raw);
+    if (match) return { label: build(match), raw };
+  }
+  return { label: raw, raw };
+}
+
+function avisoHtml(aviso, { danger = false } = {}) {
+  const { label, raw } = avisoLabel(aviso);
+  const code = label !== raw ? ` <span class="aviso-code mono">${escapeHtml(raw)}</span>` : '';
+  return `<div class="aviso${danger ? ' aviso-danger' : ''}">
+    ${icon(danger ? 'alert' : 'info')}
+    <span>${escapeHtml(label)}${code}</span>
+  </div>`;
+}
+
 export function avisosHtml(avisos, { danger = false } = {}) {
   const list = Array.isArray(avisos) ? avisos.filter(Boolean) : [];
   if (!list.length) return '';
   return `<div class="avisos" role="note" aria-label="Avisos da API">
-    ${list.map((aviso) => `<div class="aviso${danger ? ' aviso-danger' : ''}">
-      ${icon(danger ? 'alert' : 'info')}
-      <span>${escapeHtml(aviso)}</span>
-    </div>`).join('')}
+    ${list.map((aviso) => avisoHtml(aviso, { danger })).join('')}
   </div>`;
 }
 
@@ -274,7 +303,11 @@ export function provenanceDetails(envelope, avisos = [], { title = 'Fonte e meto
   const pieces = [];
   if (warnings.length) {
     pieces.push(`<p><strong>Avisos da resposta</strong></p>
-      <ul class="limitation-list">${warnings.map((w) => `<li>${escapeHtml(w)}</li>`).join('')}</ul>`);
+      <ul class="limitation-list">${warnings.map((w) => {
+        const { label, raw } = avisoLabel(w);
+        const code = label !== raw ? ` <span class="aviso-code mono">${escapeHtml(raw)}</span>` : '';
+        return `<li>${escapeHtml(label)}${code}</li>`;
+      }).join('')}</ul>`);
   }
 
   if (hasEnvelope) {

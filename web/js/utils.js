@@ -101,6 +101,11 @@ export function dateTime(value) {
 }
 
 export function dateOnly(value) {
+  // Datas puras (AAAA-MM-DD) são formatadas sem passar por Date: o parser
+  // interpreta como UTC e, em fusos negativos, exibiria o dia anterior.
+  const raw = String(value ?? '');
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(raw);
+  if (match) return `${match[3]}/${match[2]}/${match[1]}`;
   const d = toDate(value);
   return d ? dateFmt.format(d) : '—';
 }

@@ -144,6 +144,22 @@ export function syncUrl(route = currentRoute(), extraQuery = '') {
 }
 
 /**
+ * Reflete parâmetros próprios de uma tela (ex.: método de anomalia) na URL,
+ * preservando competência/conjunto, sem disparar nova renderização.
+ * Nenhum identificador pessoal deve ser persistido por aqui.
+ */
+export function updateRouteQuery(route = currentRoute(), params = {}) {
+  const extra = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) {
+    if (value === null || value === undefined || value === '') continue;
+    extra.set(key, String(value));
+  }
+  const href = routeHref(route, extra.toString());
+  const next = `${window.location.pathname}${window.location.search}${href}`;
+  window.history.replaceState(null, '', next);
+}
+
+/**
  * Lê competência/conjunto da query do hash. Retorna o que mudou.
  * A URL é a fonte da verdade quando traz parâmetros explícitos.
  */

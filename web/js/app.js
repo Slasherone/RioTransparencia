@@ -80,6 +80,34 @@ const ROUTES = {
     beta: true,
     load: () => import('./views/composicao.js'),
   },
+  supersalarios: {
+    label: 'Supersalários',
+    group: 'Análise',
+    icon: 'coins',
+    beta: true,
+    load: () => import('./views/supersalarios.js'),
+  },
+  anomalias: {
+    label: 'Anomalias',
+    group: 'Análise',
+    icon: 'activity',
+    beta: true,
+    load: () => import('./views/anomalias.js'),
+  },
+  teto: {
+    label: 'Teto constitucional',
+    group: 'Análise',
+    icon: 'shield',
+    beta: true,
+    load: () => import('./views/teto.js'),
+  },
+  perfil: {
+    label: 'Perfil individual',
+    group: 'Indivíduo',
+    icon: 'users',
+    beta: true,
+    load: () => import('./views/perfil.js'),
+  },
   metodologia: {
     label: 'Metodologia',
     group: 'Referência',
@@ -90,7 +118,20 @@ const ROUTES = {
 
 const NAV_GROUPS = [
   { label: 'Panorama da base', items: ['visao-geral', 'competencias', 'atualizacoes', 'qualidade'] },
-  { label: 'Análise', items: ['remuneracoes', 'rankings', 'distribuicao', 'concentracao', 'composicao'] },
+  {
+    label: 'Análise',
+    items: [
+      'remuneracoes',
+      'rankings',
+      'distribuicao',
+      'concentracao',
+      'composicao',
+      'supersalarios',
+      'anomalias',
+      'teto',
+    ],
+  },
+  { label: 'Indivíduo', items: ['perfil'] },
   { label: 'Referência', items: ['metodologia'] },
 ];
 
@@ -123,6 +164,15 @@ function parseHash() {
 
 function currentRouteId() {
   return parseHash().route;
+}
+
+/** Parâmetros próprios da tela (ex.: método/limiar) que não são filtros globais. */
+function currentExtraQuery() {
+  const { params } = parseHash();
+  const extra = new URLSearchParams(params);
+  extra.delete('competencia');
+  extra.delete('conjunto');
+  return extra.toString();
 }
 
 function latestCompetencia() {
@@ -252,7 +302,7 @@ function applyFilterChange(patch, { message = '' } = {}) {
     syncFilterUi();
     return;
   }
-  syncUrl(currentRouteId());
+  syncUrl(currentRouteId(), currentExtraQuery());
   syncFilterUi();
   if (message) showToast(message, { type: 'ok', timeout: 3500 });
   renderRoute({ focus: false });
@@ -370,7 +420,7 @@ async function renderRoute({ focus = false } = {}) {
   applyFiltersFromParams(params);
   ensureValidCompetencia();
   syncFilterUi();
-  syncUrl(route);
+  syncUrl(route, currentExtraQuery());
 
   closeDrawer();
 
@@ -475,7 +525,7 @@ function bindEvents() {
   resetButton?.addEventListener('click', () => {
     const latest = latestCompetencia();
     resetFilters({ competencia: latest });
-    syncUrl(currentRouteId());
+    syncUrl(currentRouteId(), currentExtraQuery());
     syncFilterUi();
     showToast('Filtros restaurados para o padrão.', { type: 'ok', timeout: 3500 });
     renderRoute({ focus: false });
@@ -504,7 +554,7 @@ async function init() {
 
   // Garante que a URL carregue os filtros efetivamente aplicados.
   const { route } = parseHash();
-  syncUrl(route);
+  syncUrl(route, currentExtraQuery());
   syncFilterUi();
 
   await renderRoute({ focus: false });

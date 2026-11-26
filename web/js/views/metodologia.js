@@ -171,8 +171,67 @@ export function render(ctx) {
       <h2>7. Privacidade</h2>
       <p>O processamento é local. Nenhum nome, matrícula, valor individual ou contracheque é enviado a serviços externos, telemetria ou fontes de imagem. Rankings e detalhes individualizados são exibidos sob demanda, apenas neste navegador, e não alimentam logs.</p>
 
-      <h2>8. Referências internas</h2>
-      <p><code>docs/DATA_SOURCES.md</code> §6 (grão, chave, identidade contábil, normalização) · <code>docs/DECISION_LOG.md</code> D046, D048, D049 · <code>docs/ARCHITECTURE.md</code> §12 · <code>docs/DATA_MODEL.md</code>. Esta página reproduz apenas agregados; nenhuma linha individual é citada.</p>
+      <h2>8. Supersalários são faixas analíticas</h2>
+      <p>O módulo de <strong>Supersalários</strong> usa pisos inclusivos de <strong>R$ 20 mil, R$ 30 mil, R$ 40 mil e R$ 50 mil</strong> sobre o valor bruto. Essas faixas são <strong>filtros analíticos definidos para exploração</strong> (prompt mestre §9.3), não limites jurídicos, não o teto constitucional e não um juízo sobre a remuneração.</p>
+      <ul>
+        <li>As faixas são <strong>cumulativas</strong>: um registro acima de R$ 50 mil também aparece nas faixas de R$ 20/30/40 mil. As contagens não devem ser somadas.</li>
+        <li>O detalhe por <code>TIPO_FOLHA</code> usa a <strong>menor faixa</strong> como recorte para não contar o mesmo registro várias vezes.</li>
+        <li>A <strong>recorrência</strong> percorre toda a série do conjunto e conta competências distintas por matrícula; a distribuição é agregada e nunca expõe matrícula ou nome.</li>
+        <li>“Matrículas distintas” conta identificadores, não pessoas: a mesma pessoa pode ter mais de uma matrícula, e múltiplos vínculos não são consolidados.</li>
+      </ul>
+
+      <h2>9. Métodos de anomalia</h2>
+      <p>O módulo de <strong>Anomalias</strong> oferece dois métodos complementares sobre o valor bruto da competência e do conjunto declarado. O método e o limiar ficam visíveis e são refletidos na URL.</p>
+      <div class="table-wrap" style="margin:12px 0;border:1px solid var(--line-soft);border-radius:10px">
+        <table class="data-table">
+          <thead><tr><th scope="col">Método</th><th scope="col">Referência</th><th scope="col">Limites</th><th scope="col">Observação</th></tr></thead>
+          <tbody>
+            <tr>
+              <td class="strong">IQR</td>
+              <td>Q1 e Q3 (quartis por interpolação linear); IQR = Q3 − Q1</td>
+              <td class="mono">Q1 − k·IQR · Q3 + k·IQR</td>
+              <td>Padrão k = 1,5. Robusto a valores extremos; a cauda inferior também é contada.</td>
+            </tr>
+            <tr>
+              <td class="strong">Z-score</td>
+              <td>Média e desvio-padrão populacional</td>
+              <td class="mono">média ± k·desvio</td>
+              <td>Padrão k = 3. Sensível à assimetria e a valores extremos.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p><strong>Outlier é um sinal estatístico, não uma irregularidade.</strong> A marcação não avalia vínculo, jornada, acúmulos legais, cargo ou composição remuneratória — campos que a fonte não entrega. As duas caudas são contadas separadamente; faixas de valor no painel são recortes analíticos fixos, não o critério de outlier.</p>
+
+      <h2>10. Teto constitucional por vigência</h2>
+      <p>A regra aplicável aos Municípios é o <strong>subsídio do Prefeito</strong> (CF/1988 art. 37, XI, redação da EC 41/2003) — não o subsídio de desembargador nem, diretamente, o do STF. O teto é aplicado por <strong>tabela de vigência</strong>, conforme a competência, nunca como valor único para todo o histórico.</p>
+      <div class="table-wrap" style="margin:12px 0;border:1px solid var(--line-soft);border-radius:10px">
+        <table class="data-table">
+          <thead><tr><th scope="col">Vigência</th><th scope="col">Norma</th><th scope="col" class="num">Subsídio do Prefeito</th></tr></thead>
+          <tbody>
+            <tr><td>até 13/12/2023</td><td>Lei 3.881/2004 (81,22% do STF de R$ 39.293,32)</td><td class="num">R$ 31.914,03</td></tr>
+            <tr><td>a partir de 13/12/2023</td><td>Lei 8.227/2023</td><td class="num">R$ 33.828,87</td></tr>
+            <tr><td>a partir de 01/02/2024</td><td>Lei 8.227/2023</td><td class="num">R$ 35.743,71</td></tr>
+            <tr><td>a partir de 01/02/2025</td><td>Lei 8.227/2023</td><td class="num">R$ 37.658,61</td></tr>
+            <tr><td>2026</td><td>sem norma nova localizada</td><td class="num">R$ 37.658,61 <span class="badge badge-presumido">presumido</span></td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>A base da comparação é <code>valor_bruto</code>. A fonte <strong>não informa quais parcelas entram no teto</strong>; por isso a classificação é <strong>indicativa e nunca conclusão jurídica</strong>. <code>DESCONTOS EXCEDENTE DE TETO</code> é um desconto reportado pela fonte, não o limite legal. As categorias “acima do teto” e “com desconto excedente” podem se sobrepor; “dentro” é o complemento. Valores de 2026 são presumidos, com confiança média (<code>docs/REFERENCIAS_EXTERNAS.md</code> §2).</p>
+
+      <h2>11. Perfil individual e limite de identificação por matrícula</h2>
+      <p>O módulo de <strong>Perfil individual</strong> é uma <strong>porta detalhada</strong> (D023): recebe uma matrícula exata e devolve histórico, vínculos observados, resumo e posição por registro. Ele não identifica uma pessoa de forma única e não consolida vínculos.</p>
+      <ul>
+        <li>A matrícula é <strong>texto</strong>: zeros à esquerda são preservados e nunca há conversão para inteiro (D044).</li>
+        <li><strong>Matrícula igual não prova mesma pessoa;</strong> uma pessoa pode ter mais de uma matrícula, e nomes iguais não confirmam identidade.</li>
+        <li>Vínculos são agrupamentos por <code>SIGLA_UA</code>; são exibidos separados e não somados como uma única relação. <code>SIGLA_UA</code> mede lotação em unidade administrativa, não força de trabalho do órgão.</li>
+        <li>A posição é por <strong>registro de pagamento</strong> de valor bruto, não por pessoa; empates compartilham a posição.</li>
+        <li><strong>Ausência de registro não é desligamento confirmado:</strong> a fonte não traz situação funcional, admissão ou exoneração.</li>
+        <li>Bruto e líquido são valores oficiais independentes; a soma dos descontos não reproduz necessariamente o líquido (D048).</li>
+      </ul>
+
+      <h2>12. Referências internas</h2>
+      <p><code>docs/DATA_SOURCES.md</code> §6 (grão, chave, identidade contábil, normalização) · <code>docs/DECISION_LOG.md</code> D023, D042, D046, D048, D049 · <code>docs/REFERENCIAS_EXTERNAS.md</code> §2 (teto) · <code>docs/ARCHITECTURE.md</code> §12 · <code>docs/DATA_MODEL.md</code>. Esta página reproduz apenas agregados; nenhuma linha individual é citada.</p>
     </article>
 
     <aside>

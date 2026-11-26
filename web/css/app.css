@@ -895,6 +895,7 @@ table.data-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
 .aviso .icon { color: var(--warn); margin-top: 1px; }
 .aviso-danger { border-color: rgba(248, 113, 113, 0.3); background: var(--danger-soft); color: #fecaca; }
 .aviso-danger .icon { color: var(--danger); }
+.aviso-code { color: var(--text-faint); font-size: 10px; white-space: nowrap; }
 
 /* --------------------------------------------------------------------------
    Disclaimer / metodologia
@@ -1249,6 +1250,104 @@ table.data-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
 .rank-more { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 12px 16px; border-top: 1px solid var(--line-soft); }
 
 /* --------------------------------------------------------------------------
+   Fase 6 — supersalários, anomalias, teto e perfil individual
+   -------------------------------------------------------------------------- */
+.teto-card { border-color: var(--accent-line); }
+.teto-value {
+  font-size: clamp(30px, 4vw, 42px);
+  font-weight: 700;
+  letter-spacing: -0.035em;
+  line-height: 1.05;
+  font-variant-numeric: tabular-nums;
+  background: linear-gradient(120deg, #e9f6ff, #7dd3fc 55%, #2dd4bf);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+.teto-badges { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; margin-top: 12px; }
+.badge-presumido {
+  border-color: rgba(251, 191, 36, 0.6);
+  background: rgba(251, 191, 36, 0.18);
+  color: #fde68a;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  font-size: 10px;
+  padding: 4px 9px;
+}
+.badge-presumido .dot { width: 6px; height: 6px; background: var(--warn); box-shadow: 0 0 0 3px rgba(251, 191, 36, 0.18); }
+
+.bucket-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; }
+.bucket-card {
+  padding: 14px 15px;
+  border: 1px solid var(--line-soft);
+  border-left: 3px solid var(--line-strong);
+  border-radius: 10px;
+  background: rgba(148, 180, 214, 0.025);
+}
+.bucket-top { display: flex; align-items: center; gap: 7px; }
+.bucket-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--line-strong); flex: 0 0 auto; }
+.bucket-title { font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-mute); }
+.bucket-value { margin-top: 9px; font-size: 26px; font-weight: 700; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; color: var(--text); }
+.bucket-detail { margin-top: 5px; color: var(--text-faint); font-size: 10.5px; line-height: 1.45; }
+.bucket-danger { border-left-color: var(--danger); background: linear-gradient(160deg, var(--danger-soft), rgba(148, 180, 214, 0.02)); }
+.bucket-danger .bucket-dot { background: var(--danger); }
+.bucket-warn { border-left-color: var(--warn); background: linear-gradient(160deg, var(--warn-soft), rgba(148, 180, 214, 0.02)); }
+.bucket-warn .bucket-dot { background: var(--warn); }
+.bucket-info { border-left-color: var(--accent-3); background: linear-gradient(160deg, var(--info-soft), rgba(148, 180, 214, 0.02)); }
+.bucket-info .bucket-dot { background: var(--accent-3); }
+.bucket-ok { border-left-color: var(--ok); background: linear-gradient(160deg, var(--ok-soft), rgba(148, 180, 214, 0.02)); }
+.bucket-ok .bucket-dot { background: var(--ok); }
+
+.profile-search-form { display: flex; flex-wrap: wrap; align-items: stretch; gap: 10px; }
+.profile-search-field {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  flex: 1 1 280px;
+  min-width: 0;
+  height: 40px;
+  padding: 0 13px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--surface-2);
+  color: var(--text-mute);
+  transition: border-color 0.16s, box-shadow 0.16s;
+}
+.profile-search-field:focus-within {
+  border-color: var(--accent-line);
+  box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.12);
+}
+.profile-search-field input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  outline: none;
+  font-size: 14px;
+  font-family: var(--font-mono);
+  color: var(--text);
+  letter-spacing: 0.01em;
+}
+.profile-search-field input::placeholder { color: var(--text-faint); font-family: var(--font-ui, inherit); font-size: 12.5px; }
+.profile-form-error { margin-top: 8px; color: #fca5a5; font-size: 12px; }
+
+.profile-intro { display: flex; gap: 16px; align-items: flex-start; padding: 8px 4px; }
+.profile-intro-icon {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  flex: 0 0 auto;
+  border-radius: 13px;
+  border: 1px solid var(--accent-line);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.profile-intro-title { font-size: 16px; color: var(--text); letter-spacing: -0.01em; }
+.profile-intro-text { margin-top: 6px; max-width: 78ch; color: var(--text-mute); font-size: 12.5px; line-height: 1.55; }
+
+/* --------------------------------------------------------------------------
    Responsivo
    -------------------------------------------------------------------------- */
 @media (max-width: 1180px) {
@@ -1306,6 +1405,9 @@ table.data-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
   .analytics-controls .field select { width: 100%; }
   .analytics-controls .analytics-note { margin-left: 0 !important; max-width: none; }
   .kv-row { grid-template-columns: 120px minmax(0, 1fr); }
+  .profile-intro { flex-direction: column; gap: 10px; }
+  .profile-search-form .btn { flex: 1 1 auto; }
+  .bucket-grid { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
   .event { grid-template-columns: 26px minmax(0, 1fr); }
   .event-side { grid-column: 2; text-align: left; }
   .footer { flex-direction: column; align-items: flex-start; }
@@ -1320,6 +1422,8 @@ table.data-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
   .filter-fields { flex-direction: column; align-items: stretch; }
   .filter-fields .field { flex: 1 1 auto; }
   .filter-fields .btn { width: 100%; }
+  .profile-search-form .btn { width: 100%; }
+  .bucket-grid { grid-template-columns: minmax(0, 1fr); }
   .page-actions { width: 100%; }
   .page-actions .btn { width: 100%; }
 }

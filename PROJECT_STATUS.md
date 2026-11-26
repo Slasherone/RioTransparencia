@@ -4,9 +4,9 @@ Atualizado em: 2026-11-26
 
 ## Fase atual
 
-**Fases 1–4 concluídas** (diagnóstico, coleta, ETL/modelagem e API).
-**Fase 5 — frontend: primeira entrega concluída** (9 telas, offline).
-**Próximo:** módulos analíticos avançados (Fase 6) e operação agendada.
+**Fases 1–5 concluídas** (diagnóstico, coleta, ETL, API e frontend).
+**Fase 6 — módulos analíticos: primeira entrega concluída** (supersalários, anomalias, teto, perfil).
+**Próximo:** órgão/secretaria na API (mapeamento `SIGLA_UA`), exportações, investigações (Fase 7), Copilot.
 
 ## Concluído
 
@@ -58,6 +58,17 @@ Atualizado em: 2026-11-26
       leitura responsável e envelope de proveniência por painel.
 - [x] Testes de guarda: nenhum recurso externo, vendor presente, API serve `/` sem sombrear `/api/*`.
 
+### Fase 6 — Módulos analíticos (primeira entrega)
+- [x] `analytics/`: `teto_municipal@1` por vigência (2026 marcado presumido) e IQR/z-score como funções puras.
+- [x] API: `/analytics/supersalarios`, `/anomalias` (+ registros detalhados), `/teto`, `/perfil` (portas detalhadas D023).
+- [x] Teto 202610 `folha_mensal`: **759 acima**, **344 com desconto excedente**, 297 na interseção — conferido no DuckDB.
+- [x] Evidência de que a base do teto não é o bruto: 462 acima **sem** desconto e 47 com desconto **abaixo** do teto (D055, §6.4).
+- [x] Anomalias 202610: IQR 4.767 (4,77%) e z-score 3 1.727 (1,73%), duas caudas, outlier ≠ irregularidade (D056).
+- [x] Sessão DuckDB resiliente: `close` idempotente, reabertura + retry único, 503 com `avisos` em falha dupla.
+- [x] Telas `#/supersalarios`, `#/anomalias`, `#/teto`, `#/perfil`; porta detalhada de anomalias só sob clique.
+- [x] Perfil: matrícula não vai para a URL; busca valida zeros à esquerda; 404 tratado; série e vínculos separados.
+- [x] Metodologia atualizada (teto por vigência, métodos de anomalia, faixas analíticas, limites de identificação).
+
 ## Em andamento
 
 - Nada em execução. Próximo bloco: Fase 6 (módulos analíticos) e operação agendada.
@@ -74,16 +85,14 @@ Atualizado em: 2026-11-26
 
 ## Pendências
 
-- Fase 5 (2ª entrega): telas de perfil individual, série por órgão, exportações, editor de faixas.
-- Fase 6–9: supersalários, anomalias, teto constitucional, perfil individual, monitoramento,
-  investigações/evidências/dossiês, Rio Copilot local.
+- Fase 6 (2ª entrega): recorte por órgão/secretaria (depende do `mapeamento_ua` v001, D053), comparação
+  por grupos semelhantes, linha do tempo funcional e detecção de variações abruptas.
+- Fase 7–9: monitoramento/favoritos, investigações com evidências e dossiês, Rio Copilot local.
+- Fase 5: exportações CSV/Excel/PDF; editor de faixas; suíte Playwright no repositório.
 - Fase 3 (dívidas): `mapeamento_ua` v001; `v_unidade`/`v_vinculo_competencia`/`v_matricula_competencia`;
-  retenção/GC de staging e de builds antigos; bump de `ETL_VERSION` se a rastreabilidade exigir.
-- Operação: **agendamento não configurado por decisão do usuário** (2026-11-26). Quando
-  desejado: otimizar a inspeção para rodar só em competências novas/alteradas e então
-  `register_schedule.ps1 -Apply` (ver `docs/OPERATIONS.md` §3).
-- Suíte de UI (Playwright) para navegação, filtros, tabelas, drawer, estados e responsividade.
-- Conteúdo: pedido LAI (dicionário, domínio de `TIPO_FOLHA`, formato de `SIGLA_UA`).
+  retenção/GC de staging e de builds antigos.
+- Operação: agendamento **não configurado por decisão do usuário** (D054) e inspeção incremental pendente.
+- Conteúdo: pedido LAI (dicionário, domínio de `TIPO_FOLHA`, árvore de UAs do SICI).
 
 ## Problemas abertos
 
@@ -93,10 +102,11 @@ Atualizado em: 2026-11-26
 
 ## Testes e qualidade
 
-- `pytest tests`: **184 passando**; `ruff check src tests` limpo.
-- Cobertura: ingestão (catálogo, downloader, inspeção, registry), ETL (T01–T28), API (metadados 20 +
-  analítica 38), base/health e guardas do frontend (offline e montagem estática).
+- `pytest tests`: **273 passando**; `ruff check src tests` limpo.
+- Cobertura: ingestão, ETL (T01–T28), API de metadados, analítica (resumo a perfil), recuperação de
+  sessão DuckDB, base/health e guardas do frontend (offline e montagem estática).
+- UI: validação assistida em 320/768/1440 px; sem suíte Playwright versionada.
 
 ## Decisões recentes
 
-- `docs/DECISION_LOG.md`: D001–D052.
+- `docs/DECISION_LOG.md`: D001–D056.

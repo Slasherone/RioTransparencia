@@ -44,6 +44,30 @@ const SHORTCUTS = [
     desc: 'Maiores valores por bruto ou líquido, com contexto.',
   },
   {
+    route: 'supersalarios',
+    icon: 'coins',
+    title: 'Supersalários',
+    desc: 'Faixas de R$ 20/30/40/50 mil, por tipo e recorrência.',
+  },
+  {
+    route: 'anomalias',
+    icon: 'activity',
+    title: 'Anomalias',
+    desc: 'Outliers por IQR ou z-score, com referência explícita.',
+  },
+  {
+    route: 'teto',
+    icon: 'shield',
+    title: 'Teto constitucional',
+    desc: 'Subsídio do Prefeito por vigência e classificação indicativa.',
+  },
+  {
+    route: 'perfil',
+    icon: 'users',
+    title: 'Perfil individual',
+    desc: 'Histórico por matrícula, vínculos observados e posição.',
+  },
+  {
     route: 'metodologia',
     icon: 'book',
     title: 'Metodologia',
