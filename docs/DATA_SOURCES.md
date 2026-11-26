@@ -1,0 +1,335 @@
+# DATA_SOURCES.md — Fontes de dados do Rio Transparência
+
+> Documento vivo da Fase 2 (Coleta e armazenamento). Todos os fatos abaixo foram
+> verificados diretamente contra a fonte em **2026-11-25/26** (coleta real).
+> Este documento NÃO contém dados pessoais: apenas metadados agregados
+> (nomes de colunas, contagens, taxas, hashes e tamanhos de arquivo).
+
+## 1. Fonte oficial
+
+| Item | Valor |
+| --- | --- |
+| Página de catálogo | `https://jeap.rio.rj.gov.br/contrachequeapi/transparencia` |
+| Repositório dos CSVs | `https://contrachequedoc.rio.gov.br/repositorio/ArquivoTC<YYYYMM>.csv` |
+| Tecnologia da página | JSF/PrimeFaces (âncoras `<a href>` estáticas no HTML — parseáveis sem navegador) |
+| Autenticação | Nenhuma para o catálogo e para os CSVs |
+| Paginação | Não há — todos os links ficam na mesma página |
+| Domínios acessados pelo código | Somente os dois acima (allowlist em `ingest/catalog.py`) |
+
+### 1.1 Como a fonte funciona (observado)
+
+- A página lista os links com o texto: os arquivos "contêm a base consolidada
+  dos **últimos 60 meses** de salários dos servidores da Prefeitura do Rio",
+  ficam "disponíveis a partir do **dia 7 de cada mês**, ocorrendo
+  **atualizações nos dias 12 e 20** de cada mês".
+- Consequência 1 — **janela deslizante**: competências muito antigas saem do
+  catálogo com o tempo. Em 2026-11 a janela é 2021-11..2026-10 (60 arquivos).
+  O que coletarmos localmente pode deixar de estar disponível na fonte.
+- Consequência 2 — **arquivos históricos podem mudar** (dias 12 e 20). O
+  coletor trata isso com ETag/SHA-256 e versionamento em `data/raw/<ano>/<mes>/versions/`.
+- Cada âncora tem `href` absoluto para o repositório, além de `download`/`title`
+  com nome amigável (ex.: `Salarios_Nov_21.csv`). O parser usa o `href`
+  (padrão `ArquivoTC<YYYYMM>.csv`) e não depende do nome amigável.
+- O servidor do repositório (IIS) envia `ETag`, `Last-Modified`,
+  `Accept-Ranges: bytes` e honra GET condicional (**304 verificado**) e Range
+  (**206 verificado**).
+- O servidor é **instável**: observados resets de conexão no meio do stream
+  (`ConnectionReset 10054`), read timeouts e `503 Service Unavailable`
+  intermitentes (F5/BIG-IP na frente). O downloader usa retry com backoff e
+  **retomada via Range/If-Range**; o fetch do catálogo também tem retry.
+
+## 2. Catálogo coletado (2026-11-26)
+
+| Métrica | Valor |
+| --- | --- |
+| Arquivos listados | 60 |
+| Competência mais antiga | 202111 |
+| Competência mais nova | 202610 |
+| Lacunas na série | nenhuma (60 meses consecutivos) |
+| Catálogo local | `data/metadata/catalog_<timestamp>.json` + `catalog_latest.json` |
+
+### 2.1 Tamanhos observados (Content-Length via HEAD)
+
+| Competência | Bytes | MiB | Last-Modified |
+| --- | ---: | ---: | --- |
+| 202111 | 23.802.168 | 22.7 | Fri. 20 Nov 2026 07:21:01 GMT |
+| 202112 | 43.420.206 | 41.4 | Fri. 20 Nov 2026 07:30:54 GMT |
+| 202201 | 21.072.224 | 20.1 | Fri. 20 Nov 2026 07:31:04 GMT |
+| 202202 | 20.975.510 | 20.0 | Fri. 20 Nov 2026 07:31:13 GMT |
+| 202203 | 20.678.753 | 19.7 | Fri. 20 Nov 2026 07:31:28 GMT |
+| 202204 | 20.657.132 | 19.7 | Fri. 20 Nov 2026 07:31:38 GMT |
+| 202205 | 20.697.621 | 19.7 | Fri. 20 Nov 2026 07:31:48 GMT |
+| 202206 | 21.222.367 | 20.2 | Fri. 20 Nov 2026 07:31:57 GMT |
+| 202207 | 39.161.839 | 37.3 | Fri. 20 Nov 2026 07:41:15 GMT |
+| 202208 | 20.123.498 | 19.2 | Fri. 20 Nov 2026 07:41:24 GMT |
+| 202209 | 20.345.588 | 19.4 | Fri. 20 Nov 2026 07:41:33 GMT |
+| 202210 | 22.887.567 | 21.8 | Fri. 20 Nov 2026 07:41:44 GMT |
+| 202211 | 25.573.387 | 24.4 | Fri. 20 Nov 2026 07:41:57 GMT |
+| 202212 | 47.466.513 | 45.3 | Fri. 20 Nov 2026 07:51:28 GMT |
+| 202301 | 20.806.460 | 19.8 | Fri. 20 Nov 2026 07:51:38 GMT |
+| 202302 | 20.628.233 | 19.7 | Fri. 20 Nov 2026 07:51:46 GMT |
+| 202303 | 36.863.098 | 35.2 | Fri. 20 Nov 2026 08:01:11 GMT |
+| 202304 | 20.641.347 | 19.7 | Fri. 20 Nov 2026 08:01:20 GMT |
+| 202305 | 20.542.575 | 19.6 | Fri. 20 Nov 2026 08:01:30 GMT |
+| 202306 | 20.797.887 | 19.8 | Fri. 20 Nov 2026 08:01:37 GMT |
+| 202307 | 38.082.307 | 36.3 | Fri. 20 Nov 2026 08:10:45 GMT |
+| 202308 | 21.159.099 | 20.2 | Fri. 20 Nov 2026 08:10:54 GMT |
+| 202309 | 21.422.444 | 20.4 | Fri. 20 Nov 2026 08:11:03 GMT |
+| 202310 | 29.954.249 | 28.6 | Fri. 20 Nov 2026 08:12:43 GMT |
+| 202311 | 24.328.454 | 23.2 | Fri. 20 Nov 2026 08:12:53 GMT |
+| 202312 | 43.645.763 | 41.6 | Fri. 20 Nov 2026 08:22:06 GMT |
+| 202401 | 21.193.968 | 20.2 | Fri. 20 Nov 2026 08:22:16 GMT |
+| 202402 | 20.820.070 | 19.9 | Fri. 20 Nov 2026 08:22:26 GMT |
+| 202403 | 22.406.008 | 21.4 | Fri. 20 Nov 2026 08:22:35 GMT |
+| 202404 | 21.940.608 | 20.9 | Fri. 20 Nov 2026 08:22:44 GMT |
+| 202405 | 21.986.712 | 21.0 | Fri. 20 Nov 2026 08:22:54 GMT |
+| 202406 | 21.458.511 | 20.5 | Fri. 20 Nov 2026 08:23:03 GMT |
+| 202407 | 38.772.744 | 37.0 | Fri. 20 Nov 2026 08:32:39 GMT |
+| 202408 | 21.683.229 | 20.7 | Fri. 20 Nov 2026 08:32:50 GMT |
+| 202409 | 21.774.820 | 20.8 | Fri. 20 Nov 2026 08:33:01 GMT |
+| 202410 | 31.706.604 | 30.2 | Fri. 20 Nov 2026 08:40:41 GMT |
+| 202411 | 24.632.467 | 23.5 | Fri. 20 Nov 2026 08:40:54 GMT |
+| 202412 | 42.929.978 | 40.9 | Fri. 20 Nov 2026 08:49:21 GMT |
+| 202501 | 22.262.372 | 21.2 | Fri. 20 Nov 2026 08:49:34 GMT |
+| 202502 | 21.116.149 | 20.1 | Fri. 20 Nov 2026 08:49:43 GMT |
+| 202503 | 22.472.621 | 21.4 | Fri. 20 Nov 2026 08:49:56 GMT |
+| 202504 | 22.397.922 | 21.4 | Fri. 20 Nov 2026 08:50:08 GMT |
+| 202505 | 21.892.783 | 20.9 | Fri. 20 Nov 2026 08:50:20 GMT |
+| 202506 | 21.934.857 | 20.9 | Fri. 20 Nov 2026 08:50:32 GMT |
+| 202507 | 38.552.083 | 36.8 | Fri. 20 Nov 2026 09:04:45 GMT |
+| 202508 | 22.675.611 | 21.6 | Fri. 20 Nov 2026 09:04:58 GMT |
+| 202509 | 21.214.936 | 20.2 | Fri. 20 Nov 2026 09:05:12 GMT |
+| 202510 | 22.301.756 | 21.3 | Fri. 20 Nov 2026 09:05:24 GMT |
+| 202511 | 24.814.913 | 23.7 | Fri. 20 Nov 2026 09:05:37 GMT |
+| 202512 | 49.045.489 | 46.8 | Fri. 20 Nov 2026 09:18:59 GMT |
+| 202601 | 21.461.715 | 20.5 | Fri. 20 Nov 2026 09:19:10 GMT |
+| 202602 | 21.700.264 | 20.7 | Fri. 20 Nov 2026 09:19:21 GMT |
+| 202603 | 23.690.563 | 22.6 | Fri. 20 Nov 2026 09:19:32 GMT |
+| 202604 | 21.783.725 | 20.8 | Fri. 20 Nov 2026 09:19:42 GMT |
+| 202605 | 21.807.197 | 20.8 | Fri. 20 Nov 2026 09:19:52 GMT |
+| 202606 | 19.370.011 | 18.5 | Fri. 20 Nov 2026 09:20:01 GMT |
+| 202607 | 37.340.106 | 35.6 | Fri. 20 Nov 2026 09:29:13 GMT |
+| 202608 | 19.700.292 | 18.8 | Fri. 20 Nov 2026 09:29:20 GMT |
+| 202609 | 21.363.533 | 20.4 | Fri. 20 Nov 2026 09:29:28 GMT |
+| 202610 | 28.882.171 | 27.5 | Fri. 20 Nov 2026 09:30:39 GMT |
+
+**Total: 60 arquivos. 1.546.043.077 bytes (1474.4 MiB)** — média de 24.6 MiB por arquivo.
+
+## 3. Coleta de diagnóstico (2 competências)
+
+Conforme decisão do orquestrador, foram baixadas apenas as competências
+extremas para diagnóstico: **202111** (mais antiga) e **202610** (mais recente).
+Nenhum arquivo excedeu o limite de 1 GiB do downloader, portanto não houve
+necessidade de download parcial.
+
+As duas foram baixadas com sucesso e verificadas por SHA-256 contra o
+`Content-Length` anunciado pelo servidor.
+
+| Competência | Bytes | SHA-256 (8 primeiros) | Tentativas registradas | HTTP final | Status |
+| --- | ---: | --- | ---: | ---: | --- |
+| 202111 | 23.802.168 | `7ab2e6fa` | 2 (1 `ConnectionReset 10054`, depois sucesso) | 206 (retomada via `Range`) | `downloaded` |
+| 202610 | 28.882.171 | `19cff697` | 2 (1 `ReadTimeout`, depois sucesso) | 206 (retomada via `Range`) | `downloaded` |
+
+- Tempo observado: **8m35s** para 202111 (~46 KB/s) e **12m58s** para 202610
+  (~37 KB/s). É a ordem de grandeza que define o custo de coletar as 60
+  competências (~1,5 GB ⇒ ~10 h em uma conexão).
+- Ambas as transferências só terminaram após retomada de `.part`: a fonte
+  derruba a conexão no meio do stream com frequência.
+- Registro operacional: 2 linhas em `files` e 4 em `download_history`
+  (2 falhas de rede + 2 sucessos `206`).
+
+## 4. Formato físico dos CSVs
+
+| Propriedade | 202111 | 202610 |
+| --- | --- | --- |
+| Encoding | cp1252 (`strict-decode`, sem BOM) | idem |
+| Delimitador | `;` | idem |
+| Terminador de linha | CRLF | idem |
+| Cabeçalho | 1ª linha, 10 colunas | idem |
+| Linhas físicas | 231.790 | 282.100 |
+| Registros de dados | 231.789 | 282.099 |
+| Campos por linha | 10 em **100%** das linhas | idem |
+| Quoting | **nenhum** | nenhum |
+| Coluna de competência | **ausente** | ausente |
+
+**Achado crítico (2026-11-26) — aspas soltas.** Cada arquivo contém exatamente
+**2 caracteres de aspas duplas**, sozinhos em campos de texto (202111: linhas
+físicas 55.456 e 160.597; 202610: 28.822 e 119.993). Com o quoting padrão do
+Polars, a primeira aspa abre uma região citada e dezenas de milhares de linhas
+são absorvidas → `ComputeError: CSV malformed: expected 4520 rows, actual 95691
+rows`. O fallback `truncate_ragged_lines=True` **não** resolve o problema.
+A inspeção (v1.1.0) agora lê com `quote_char=None` e confere o total de registros
+contra uma varredura estrutural em bytes: 231.789 e 282.099, exatamente as
+linhas físicas menos o cabeçalho. `integrity_ok=true` nas duas competências.
+
+## 5. Schema por competência
+
+### 5.1 Competência 202111 (mais antiga do catálogo)
+
+**231.789 registros**, 0 ausentes em todas as colunas, 60 linhas duplicadas
+exatas (30 grupos → 30 linhas redundantes).
+
+| # | Coluna | Tipo inferido | Únicos | Formato observado |
+| ---: | --- | --- | ---: | --- |
+| 0 | `NOME` | String | 177.917 | texto, acentuação cp1252 |
+| 1 | `MATRICULA` | Int64 | 191.455 | 100% inteiro, sem zeros à esquerda |
+| 2 | `SIGLA_UA` | String | 4.870 | código/texto livre de unidade administrativa |
+| 3 | `TIPO_FOLHA` | String | 22 | domínio aberto; valores truncados em 20 caracteres na fonte |
+| 4 | `REMUNERAÇÃO BRUTA` | String | 65.082 | 100% `^\d+,\d{2}$` (sem separador de milhar, sem negativo) |
+| 5 | `DESCONTOS DE PREVIDÊNCIA` | String | 28.316 | 100% `^\d+,\d{2}$` · 40,2% são `0,00` |
+| 6 | `DESCONTOS DE IR` | String | 47.907 | 100% `^\d+,\d{2}$` · 31,8% são `0,00` |
+| 7 | `OUTROS DESCONTOS` | String | 71.207 | 100% `^\d+,\d{2}$` · 16,6% são `0,00` |
+| 8 | `DESCONTOS EXCEDENTE DE TETO` | String | 662 | 100% `^\d+,\d{2}$` · 99,6% são `0,00` |
+| 9 | `REMUNERAÇÃO LÍQUIDA` | String | 90.881 | 100% `^\d+,\d{2}$` · 0,5% são `0,00` |
+
+### 5.2 Competência 202610 (mais recente do catálogo)
+
+**282.099 registros**, 0 ausentes em todas as colunas, 850 linhas duplicadas
+exatas (425 grupos → 425 linhas redundantes).
+
+| # | Coluna | Tipo inferido | Únicos | Formato observado |
+| ---: | --- | --- | ---: | --- |
+| 0 | `NOME` | String | 182.746 | texto, acentuação cp1252 |
+| 1 | `MATRICULA` | Int64 | 197.484 | 100% inteiro, sem zeros à esquerda |
+| 2 | `SIGLA_UA` | String | 5.071 | código/texto livre de unidade administrativa |
+| 3 | `TIPO_FOLHA` | String | 27 | domínio aberto; valores truncados em 20 caracteres na fonte |
+| 4 | `REMUNERAÇÃO BRUTA` | String | 119.992 | 100% `^\d+,\d{2}$` (sem separador de milhar, sem negativo) |
+| 5 | `DESCONTOS DE PREVIDÊNCIA` | String | 34.845 | 100% `^\d+,\d{2}$` · 54,2% são `0,00` |
+| 6 | `DESCONTOS DE IR` | String | 40.611 | 100% `^\d+,\d{2}$` · 67,3% são `0,00` |
+| 7 | `OUTROS DESCONTOS` | String | 60.682 | 100% `^\d+,\d{2}$` · 57,6% são `0,00` |
+| 8 | `DESCONTOS EXCEDENTE DE TETO` | String | 749 | 100% `^\d+,\d{2}$` · 99,6% são `0,00` |
+| 9 | `REMUNERAÇÃO LÍQUIDA` | String | 134.121 | 100% `^\d+,\d{2}$` · 0,5% são `0,00` |
+
+### 5.3 Diferenças de schema entre 202111 e 202610
+
+**Nenhuma diferença estrutural entre 202111 e 202610**: mesmas 10 colunas, na
+mesma ordem, com os mesmos tipos inferidos, mesmo encoding, delimitador, EOL e
+estratégia de quoting (`inspection_compare_202111_vs_202610.json`:
+`columns_only_in_a=[]`, `columns_only_in_b=[]`, `dtype_changes=[]`,
+`common_columns_same_order=true`).
+
+Diferenças de **conteúdo** (não de schema):
+
+| Métrica | 202111 | 202610 | Variação |
+| --- | ---: | ---: | ---: |
+| Registros | 231.789 | 282.099 | +21,7% |
+| Valores distintos de `TIPO_FOLHA` | 22 | 27 | +5 |
+| Valores distintos de `SIGLA_UA` | 4.870 | 5.071 | +201 |
+| Duplicidades exatas | 60 linhas / 30 grupos | 850 linhas / 425 grupos | ~14× |
+
+Consequência para o ETL: **um único schema normalizado atende às duas
+competências**, mas `TIPO_FOLHA` e `SIGLA_UA` devem ser tratados como domínios
+abertos — cada competência pode introduzir valores novos. Nenhum campo pode ser
+tipado como enum fechado.
+
+> Ressalva metodológica: schema idêntico em duas competências **não prova** que
+> todas as 60 são idênticas. A inspeção deve ser executada a cada lote coletado e
+> a comparação registrada.
+
+## 6. Grão do arquivo (o que representa uma linha)
+
+Uma linha é um **registro de pagamento** de uma matrícula, em uma unidade
+administrativa (`SIGLA_UA`), para um `TIPO_FOLHA`, dentro da competência.
+Não é uma pessoa, não é um vínculo e não é um pagamento consolidado.
+
+Evidências agregadas (202610 — nenhum dado individual):
+
+| Verificação | Resultado |
+| --- | ---: |
+| Linhas | 282.099 |
+| Matrículas distintas | 197.484 |
+| Máximo de linhas por matrícula | 7 |
+| Matrículas com mais de um `TIPO_FOLHA` | 78.695 |
+| `TIPO_FOLHA = NORMAL`: linhas / matrículas / pares (`SIGLA_UA`, matrícula) | 99.841 / 99.739 / 99.841 |
+| Matrículas `NORMAL` em mais de uma `SIGLA_UA` | 102 |
+| `NORMAL` ∩ `PREVNORMAL` | 5.064 matrículas |
+| `NORMAL` ∩ `SUPLEMENTO 18` | 59.209 matrículas |
+| `FOLHA NORMAL` e `TSVE` ∩ `NORMAL` | 0 (populações disjuntas) |
+
+Somar `REMUNERAÇÃO BRUTA` de **todas** as linhas não produz a folha total: em
+202610 a soma é R$ 1.654.553.945,79, agregando folhas de naturezas diferentes
+(normal, previdenciária, suplementos, rescisão, férias, 13º…). Todo indicador
+deve declarar **quais `TIPO_FOLHA` compõem a métrica** e exibir essa definição no
+próprio resultado.
+
+Relação `MATRICULA` ↔ pessoa: 102 matrículas de `NORMAL` aparecem em mais de uma
+unidade administrativa na mesma competência. Matrícula igual não prova mesma
+pessoa; matrícula diferente não prova pessoas diferentes — daí o modelo em três
+níveis (pessoa ↔ vínculo ↔ pagamento) e a separação entre "identificação
+confirmada" e "possível correspondência".
+
+Valores monetários: as 6 colunas seguem `^\d+,\d{2}$` — vírgula decimal,
+**sem separador de milhar**, sem negativos, sem vazios, largura máxima 9
+(`999999,99`). O ETL pode usar parsing estrito; valor fora do padrão deve gerar
+erro registrado, nunca `null` silencioso.
+
+## 7. Rastreabilidade e armazenamento local
+
+- Arquivo bruto imutável: `data/raw/<yyyy>/<mm>/ArquivoTC<YYYYMM>.csv`.
+- Versões anteriores (quando a fonte substitui o arquivo):
+  `data/raw/<yyyy>/<mm>/versions/ArquivoTC<YYYYMM>.<sha8>.<timestamp>.csv`.
+- Registro operacional no SQLite (`data/operacional.sqlite3`):
+  - `files`: url (única), competencia, path, sha256, size_bytes, collected_at,
+    etag, last_modified, status (`pending|downloaded|updated|unchanged|skipped_too_large|failed`).
+  - `download_history`: uma linha por tentativa (inclusive checks sem download),
+    com started_at/finished_at, http_status, bytes_downloaded, error.
+- Inspeções: `data/metadata/inspection_<YYYYMM>.json` (+ comparação
+  `inspection_compare_<A>_vs_<B>.json`).
+- Catálogos datados: `data/metadata/catalog_<timestamp>.json`.
+- Logs: `data/logs/app.log` (rotativo).
+
+## 8. Como executar a coleta
+
+```powershell
+.\.venv\Scripts\python.exe -m riotransparencia.ingest catalog
+.\.venv\Scripts\python.exe -m riotransparencia.ingest update --competencias 202111,202610
+.\.venv\Scripts\python.exe -m riotransparencia.ingest inspect --competencias 202111,202610 --compare
+```
+
+`update` sem `--competencias` verifica o catálogo inteiro de forma incremental
+(HEAD + GET condicional; só baixa o que é novo ou mudou). `--force` re-baixa
+ignorando ETag/Last-Modified (ainda assim versiona se o conteúdo mudar).
+Limite de segurança por arquivo: `--max-size-bytes` (padrão 1 GiB) — acima
+disso o arquivo é pulado com status `skipped_too_large` e exige decisão
+explícita do operador.
+
+`inspect` confere a contagem de registros contra a varredura estrutural do
+arquivo e imprime aviso quando `integrity_ok` é falso. O código de saída do CLI
+é confiável para agendamento (logs vão para stdout e arquivo, não para stderr —
+ver `DECISION_LOG` D008).
+
+## 9. Limitações e riscos conhecidos
+
+1. **Janela publicada de 60 meses, retenção real maior.** A página lista apenas
+   as 60 competências mais recentes, mas o repositório ainda serve URLs diretas
+   mais antigas: verificado em 2026-11-26 que **202101–202110 retornam 200** e
+   **202001 retorna 404**. Ou seja, há margem para *backfill* de ~5 anos, mas
+   arquivos fora do catálogo podem desaparecer sem aviso — devem ser coletados
+   cedo e registrados como "fora da janela publicada".
+2. **Servidor instável e lento**: ~37–46 KB/s por conexão, com resets
+   (`ConnectionReset 10054`), read timeouts e `503` intermitentes (F5/BIG-IP).
+   Coleta completa de 1,47 GiB exige ~10 h em uma conexão sequencial.
+3. **Substituição silenciosa de arquivos**: a fonte atualiza nos dias 7/12/20
+   sem changelog. Evidência: `Last-Modified` de 202111 é **2026-11-20**, isto é,
+   competências antigas também são substituídas. Sem ETag/SHA-256 + versionamento,
+   análises anteriores ficariam irreproduzíveis.
+4. **Aspas duplas soltas (quoting)**: 2 linhas por arquivo contêm `"` isolado.
+   Parser com quoting padrão perde dezenas de milhares de linhas — a leitura deve
+   usar `quote_char=None` e conferir a contagem de registros.
+5. **Encoding legado (cp1252)**: acentuação em cp1252; o Polars lê UTF-8, então o
+   ETL precisa transcodificar. Um arquivo futuro em outro encoding é detectado
+   pela inspeção a cada rodada.
+6. **Sem coluna de competência**: a competência vive no nome do arquivo/URL; o
+   ETL deve materializá-la e vinculá-la ao SHA-256 de origem.
+7. **`TIPO_FOLHA` truncado em 20 caracteres na própria fonte** e `SIGLA_UA` como
+   texto livre (4.870–5.071 valores por competência): não existe dimensão oficial
+   de órgão. Qualquer agrupamento (Saúde, Educação, etc.) é **mapeamento
+   documentado**, não fato da fonte — e precisa de versionamento próprio.
+8. **Sem cargo, categoria, função, situação funcional ou data de admissão**: os
+   módulos que dependem desses campos devem declarar a limitação em vez de
+   aproximá-los.
+9. **Somar linhas não é a folha total**: `TIPO_FOLHA` cobre folhas de naturezas
+   diferentes, com sobreposição de matrículas. Cada indicador precisa declarar os
+   tipos incluídos.
+10. **Linhas são dados pessoais**: nomes + matrículas + valores. Tudo fica local;
+    relatórios e docs usam apenas agregados.

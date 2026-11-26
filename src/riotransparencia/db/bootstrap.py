@@ -7,7 +7,7 @@ Responsável apenas pela conexão e pelas tabelas-base. Módulos de domínio
 from __future__ import annotations
 
 import sqlite3
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from riotransparencia.core.config import get_settings
 
@@ -43,7 +43,7 @@ def bootstrap_database() -> None:
         if row is None or row["v"] is None:
             conn.execute(
                 "INSERT INTO schema_version (version, applied_at) VALUES (?, ?)",
-                (SCHEMA_VERSION, datetime.now(timezone.utc).isoformat()),
+                (SCHEMA_VERSION, datetime.now(UTC).isoformat()),
             )
         conn.commit()
     finally:

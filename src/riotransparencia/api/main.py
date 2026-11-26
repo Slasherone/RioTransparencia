@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -36,7 +36,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "status": "ok",
             "app": APP_NAME,
             "version": APP_VERSION,
-            "server_time": datetime.now(timezone.utc).isoformat(),
+            "server_time": datetime.now(UTC).isoformat(),
         }
 
     @app.get("/api/status")

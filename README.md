@@ -19,6 +19,7 @@ Python 3.11+ · FastAPI · Pydantic · Polars · DuckDB · Parquet · SQLite · 
 powershell -ExecutionPolicy Bypass -File .\scripts\setup.ps1        # cria o ambiente virtual e instala as dependências
 powershell -ExecutionPolicy Bypass -File .\scripts\run_backend.ps1  # API em http://127.0.0.1:8000 (docs em /docs)
 powershell -ExecutionPolicy Bypass -File .\scripts\run_tests.ps1    # suíte de testes
+powershell -ExecutionPolicy Bypass -File .\scripts\update_data.ps1  # catálogo + coleta incremental + inspeção
 ```
 
 > Se a política de execução de scripts do Windows estiver habilitada, os comandos podem ser
@@ -40,5 +41,7 @@ data/                   # dados locais (fora do Git)
 
 - `instrucoes_projeto.md` — especificação funcional completa.
 - `AGENTS.md` — regras obrigatórias para agentes de IA neste repositório.
+- `docs/DATA_SOURCES.md` — fonte oficial, catálogo, formato, schema, grão e limitações.
+- `docs/OPERATIONS.md` — coleta, agendamento, backup, restauração e diagnóstico.
 - `docs/DECISION_LOG.md` — decisões técnicas registradas.
 - `PROJECT_STATUS.md` — progresso e pendências.
