@@ -44,7 +44,10 @@ integridade dos dados; em seguida, a especificação do produto.
 ## Convenções
 
 - Identificadores de código em inglês; documentação, comentários e mensagens de commit em português.
-- Commits lógicos e descritivos. `git push` é proibido.
+- Commits lógicos e descritivos. `git push` **somente com autorização explícita do usuário** — nunca
+  automático. O que é publicado é código e documentação; `data/` é ignorado e **jamais** vai para o
+  remoto (dados pessoais não são versionados nem retransmitidos). O repositório remoto é público:
+  trate tudo o que for commitado como leitura externa.
 - Decisões técnicas relevantes → `docs/DECISION_LOG.md`. Progresso → `PROJECT_STATUS.md`.
 - Configuração via `pydantic-settings` com prefixo `RIO_` (ex.: `RIO_DATA_DIR`). Nenhuma credencial no código.
 - Testes usam dados sintéticos sempre que possível; dados reais apenas localmente e nunca em prompts.

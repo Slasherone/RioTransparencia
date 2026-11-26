@@ -240,3 +240,12 @@ são contadas e o limite exato não é marcado. A unidade é **registro de pagam
 vínculos e multiplicidade de chave não são consolidados, e o resultado é diagnóstico — outlier não
 prova irregularidade. As rotas agregadas devolvem contagens, taxas e distribuições; a listagem
 individual é porta detalhada (D023) e não alimenta o Copilot nem exportações agregadas.
+
+## D057 — 2026-11-26 — `git push` autorizado pelo usuário; remoto é público
+Por decisão explícita do usuário, o repositório passa a ser publicado em
+`https://github.com/Slasherone/RioTransparencia` (público). A regra anterior (“push proibido”) é
+substituída por: **push apenas com autorização explícita do usuário**, nunca automático. Consequência
+de segurança: todo commit é leitura externa; `data/` permanece ignorado e nenhum dado pessoal,
+amostra ou arquivo bruto pode ser versionado. Antes do primeiro push foi verificado: `git ls-files
+data` vazio, nenhum `.env` rastreado, nenhum arquivo acima de 1 MB além das bibliotecas vendorizadas
+e nenhuma credencial em arquivo rastreado.
