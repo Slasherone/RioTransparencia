@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="description" content="Rio Transparência — plataforma local de análise da folha de pagamento da Prefeitura da Cidade do Rio de Janeiro.">
+  <title>Visão geral · Rio Transparência</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230b1220'/%3E%3Cpath d='M8 22V13M14 22V9M20 22v-6M26 22V11' stroke='%2338bdf8' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="vendor/tabulator_midnight.min.css">
+  <link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Pular para o conteúdo principal</a>
+
+  <div class="app-shell">
+    <aside id="sidebar" class="sidebar" aria-label="Menu lateral">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 32 32" width="30" height="30" fill="none" aria-hidden="true">
+            <rect x="1" y="1" width="30" height="30" rx="9" fill="url(#brand-grad)" opacity=".18"/>
+            <rect x="1" y="1" width="30" height="30" rx="9" stroke="url(#brand-grad)" stroke-opacity=".55"/>
+            <path d="M9 22.5v-8M15 22.5V9.5M21 22.5v-5" stroke="url(#brand-grad)" stroke-width="2.6" stroke-linecap="round"/>
+            <defs>
+              <linearGradient id="brand-grad" x1="4" y1="4" x2="28" y2="28" gradientUnits="userSpaceOnUse">
+                <stop stop-color="#7dd3fc"/><stop offset="1" stop-color="#2dd4bf"/>
+              </linearGradient>
+            </defs>
+          </svg>
+        </span>
+        <span class="brand-text">
+          <span class="brand-name">Rio Transparência</span>
+          <span class="brand-sub">Inteligência de dados públicos</span>
+        </span>
+      </div>
+
+      <nav id="nav" class="nav" aria-label="Módulos"></nav>
+
+      <div class="sidebar-foot">
+        <span class="local-pill"><span class="dot dot-ok" aria-hidden="true"></span> Processamento local</span>
+        <p>Os dados permanecem nesta máquina. Nenhuma linha é enviada a serviços externos.</p>
+      </div>
+    </aside>
+
+    <div id="scrim" class="scrim" hidden></div>
+
+    <div class="workspace">
+      <header class="topbar">
+        <button id="menu-toggle" class="icon-btn menu-btn" type="button"
+                aria-label="Abrir menu de navegação" aria-expanded="false" aria-controls="sidebar">
+          <svg class="icon" aria-hidden="true"><use href="#i-menu"></use></svg>
+        </button>
+        <div class="crumb" id="crumb">
+          <span class="crumb-group">Panorama da base</span>
+          <span class="crumb-sep" aria-hidden="true">/</span>
+          <span class="crumb-page" id="crumb-page">Visão geral</span>
+        </div>
+        <div class="topbar-meta">
+          <div id="base-state" class="base-state" role="status" aria-live="polite">
+            <span class="dot dot-muted" aria-hidden="true"></span>
+            <span class="base-state-text">Consultando base…</span>
+          </div>
+          <div id="last-update" class="updated" title="Data da última coleta bem-sucedida">
+            <svg class="icon icon-sm" aria-hidden="true"><use href="#i-clock"></use></svg>
+            <span>Última coleta —</span>
+          </div>
+        </div>
+      </header>
+
+      <section class="filterbar" aria-label="Filtros globais">
+        <div class="filterbar-label">
+          <svg class="icon icon-sm" aria-hidden="true"><use href="#i-sliders"></use></svg>
+          <span>Filtros globais</span>
+        </div>
+        <div class="filter-fields">
+          <div class="field">
+            <label for="filtro-competencia">Competência</label>
+            <select id="filtro-competencia" aria-describedby="filtro-competencia-help" disabled>
+              <option value="">Carregando…</option>
+            </select>
+            <span id="filtro-competencia-help" class="sr-only">Competência de referência usada pelos módulos analíticos.</span>
+          </div>
+          <div class="field">
+            <label for="filtro-conjunto">Conjunto de folha</label>
+            <select id="filtro-conjunto" aria-describedby="filtro-conjunto-help"></select>
+            <span id="filtro-conjunto-help" class="sr-only">Conjunto nomeado e versionado que define quais tipos de folha entram no cálculo.</span>
+          </div>
+          <button id="filtro-reset" class="btn btn-ghost btn-sm" type="button">
+            <svg class="icon icon-sm" aria-hidden="true"><use href="#i-refresh"></use></svg>
+            Restaurar padrão
+          </button>
+        </div>
+        <div class="active-filters" id="active-filters" aria-live="polite"></div>
+      </section>
+
+      <main id="main" class="main" tabindex="-1">
+        <noscript>
+          <div class="empty-state">
+            <h1>JavaScript necessário</h1>
+            <p>O Rio Transparência é uma aplicação local que consulta a API em <code>127.0.0.1</code>. Ative o JavaScript para utilizá-la.</p>
+          </div>
+        </noscript>
+      </main>
+
+      <footer class="footer">
+        <div class="footer-source">
+          <strong>Fonte oficial:</strong> Portal da Transparência da Prefeitura da Cidade do Rio de Janeiro
+          (<span class="mono">jeap.rio.rj.gov.br</span>) — arquivos <span class="mono">ArquivoTC&lt;AAAAMM&gt;.csv</span>
+          preservados localmente. Números elevados não constituem, por si, irregularidade.
+        </div>
+        <div class="footer-local">
+          <span class="local-pill"><svg class="icon icon-xs" aria-hidden="true"><use href="#i-shield"></use></svg> dados públicos, análise local</span>
+          <span class="mono footer-version">v0.1.0</span>
+        </div>
+      </footer>
+    </div>
+  </div>
+
+  <div id="toasts" class="toasts" aria-live="polite" aria-atomic="false"></div>
+
+  <!-- Ícones SVG inline (sem dependências externas) -->
+  <svg xmlns="http://www.w3.org/2000/svg" style="display:none" aria-hidden="true">
+    <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></symbol>
+    <symbol id="i-database" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v6c0 1.7 3.6 3 8 3s8-1.3 8-3V5"/><path d="M4 11v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 6.3"/><path d="M20 5v6h-6"/></symbol>
+    <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3 5 6v5c0 4.5 2.9 8.3 7 10 4.1-1.7 7-5.5 7-10V6l-7-3Z"/><path d="m9 12 2 2 4-4"/></symbol>
+    <symbol id="i-wallet" viewBox="0 0 24 24"><path d="M4 7.5A2.5 2.5 0 0 1 6.5 5H18a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H6.5A2.5 2.5 0 0 1 4 16.5v-9Z"/><path d="M4 8h13"/><path d="M16 12h4v4h-4a2 2 0 0 1 0-4Z"/></symbol>
+    <symbol id="i-trophy" viewBox="0 0 24 24"><path d="M8 4h8v4a4 4 0 0 1-8 0V4Z"/><path d="M8 5H5v2a3 3 0 0 0 3 3M16 5h3v2a3 3 0 0 1-3 3"/><path d="M12 12v5M8 21h8M10 17h4"/></symbol>
+    <symbol id="i-bars" viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20V7"/></symbol>
+    <symbol id="i-pie" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 9 9h-9V3Z"/><path d="M14 3.2A9 9 0 0 1 20.8 10H14V3.2Z"/></symbol>
+    <symbol id="i-layers" viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5 9-5Z"/><path d="m3 13 9 5 9-5"/><path d="m3 17 9 5 9-5"/></symbol>
+    <symbol id="i-book" viewBox="0 0 24 24"><path d="M5 4h12a2 2 0 0 1 2 2v14H7a2 2 0 0 1-2-2V4Z"/><path d="M5 4v14a2 2 0 0 0 2 2"/><path d="M9 8h6M9 12h6"/></symbol>
+    <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+    <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 3 2.5 20h19L12 3Z"/><path d="M12 9v5M12 17.2v.3"/></symbol>
+    <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.3"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></symbol>
+    <symbol id="i-arrow-right" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
+    <symbol id="i-arrow-up-right" viewBox="0 0 24 24"><path d="M7 17 17 7M8 7h9v9"/></symbol>
+    <symbol id="i-chevron-right" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+    <symbol id="i-chevron-left" viewBox="0 0 24 24"><path d="m15 6-6 6 6 6"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v10M8 10l4 4 4-4"/><path d="M5 18v2h14v-2"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 4.5 4.5L19 7"/></symbol>
+    <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></symbol>
+    <symbol id="i-file" viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6V3Z"/><path d="M14 3v4h4M9 12h6M9 16h6"/></symbol>
+    <symbol id="i-activity" viewBox="0 0 24 24"><path d="M3 12h4l2.5-6 4 12 2.5-6h5"/></symbol>
+    <symbol id="i-trending" viewBox="0 0 24 24"><path d="m3 17 6-6 4 4 8-8"/><path d="M15 7h6v6"/></symbol>
+    <symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.4"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6"/><path d="M16 5.2a3.4 3.4 0 0 1 0 6.6M17 14.4c2.4.7 4 2.9 4 5.6"/></symbol>
+    <symbol id="i-coins" viewBox="0 0 24 24"><ellipse cx="9" cy="6" rx="6" ry="2.6"/><path d="M3 6v4c0 1.4 2.7 2.6 6 2.6s6-1.2 6-2.6V6"/><ellipse cx="15" cy="14" rx="6" ry="2.6"/><path d="M9 14v4c0 1.4 2.7 2.6 6 2.6s6-1.2 6-2.6v-4"/></symbol>
+    <symbol id="i-percent" viewBox="0 0 24 24"><path d="m5 19 14-14"/><circle cx="7" cy="7" r="2.6"/><circle cx="17" cy="17" r="2.6"/></symbol>
+    <symbol id="i-scale" viewBox="0 0 24 24"><path d="M12 3v18M7 21h10"/><path d="M5 7h14M5 7 2.5 13h5L5 7ZM19 7l-2.5 6h5L19 7Z"/></symbol>
+  </svg>
+
+  <script src="vendor/echarts.min.js"></script>
+  <script src="vendor/tabulator.min.js"></script>
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
