@@ -65,3 +65,71 @@ conexão se a fonte responder com 503/reset em série.
 O Windows PowerShell 5.1 lê `.ps1` como ANSI e interpreta aspas curvas (produzidas por editores em
 UTF-8) como delimitador de string, quebrando o script. Todos os `.ps1` do projeto usam apenas
 ASCII. Mensagens acentuadas ficam na documentação e na saída do Python (UTF-8), não nos scripts.
+
+## D012–D035 — 2026-11-26 — Arquitetura e modelo de dados (adotados em bloco)
+Textos normativos em `docs/ARCHITECTURE.md` §23 (D012–D023) e `docs/DATA_MODEL.md` §22
+(D024–D035): camadas e fronteiras, Parquet por competência com builds imutáveis e publicação
+atômica por `_meta`, linhagem por `source_line` + SHA (sem inflar o arquivo), idempotência lógica,
+DuckDB apenas com views, fail-closed por competência (exceto a identidade contábil), conjuntos de
+folha versionados, duplicidades preservadas e marcadas, ausência de entidade "pessoa", mapeamento
+`SIGLA_UA` versionado, IPCA derivado em consulta, envelope de proveniência obrigatório e duas
+portas de leitura. Refinamentos posteriores (D034/D035) incorporados aos próprios documentos.
+Alteração de qualquer um desses pontos exige nova entrada neste log.
+
+## D036 — 2026-11-26 — Inspeção não publica extremos de identificador nem de dinheiro
+Achado de revisão: `inspection_<YYYYMM>.json` gravava `numeric_min`/`numeric_max` de `MATRICULA`
+e das colunas monetárias — matrícula + valor reidentificam pessoa, contrariando `AGENTS.md`.
+Decisão: extremos numéricos são suprimidos para colunas cujo nome indique identificador ou valor
+(`_SENSITIVE_NAME_HINTS`) e para colunas com nome sintético (`column_N`, caso de CSV sem
+cabeçalho). `numeric_extremes_suppressed` registra a decisão por coluna. `distinct_values` só é
+publicado quando **todos** os valores casam com padrão de data. O caminho no JSON passa a ser
+relativo a `data/` e o transcode temporário vive em `data/tmp/`, nunca no `%TEMP%`.
+Consequência: as inspeções existentes foram regeradas (v1.2.0) sem os extremos.
+
+## D037 — 2026-11-26 — Integridade da inspeção é explícita e verificável
+`integrity_ok` deixou de ser uma condição única e virou `all(integrity_checks)` com seis
+verificações: registros vs. linhas físicas, colunas vs. campos por linha, ausência de linhas
+irregulares, ausência de truncamento, decoding sem `replace` e cabeçalho plausível; quando a
+inspeção vem do registro operacional, somam-se `sha_matches_registry` e `size_matches_registry`.
+Motivo: a checagem anterior era auto-referente e podia dar "ok" para arquivo truncado, decodificado
+com perda ou com a 1ª linha virando nome de coluna. `has_header` passou a ser repassado ao Polars.
+
+## D038 — 2026-11-26 — Taxa da fonte é imprevisível; concorrência limitada a 4
+Medição em 2026-11-26 contradisse a de 2026-11-25: a fonte entregou 1,1–2,6 MB/s por conexão
+(3,2–4,1 MB/s com 4 conexões), sem 503/reset, contra 37–46 KB/s no dia anterior — mesmos ETags e
+mesmos SHA-256. Decisão: nenhum prazo é prometido a partir de uma medição isolada; o CLI usa
+`--concurrency 4` (8 conexões mediram pior), cada arquivo é baixado em faixas `Range` com
+`Content-Range`, tamanho total e SHA-256 conferidos, e a execução recua para 1 conexão após 2
+falhas de rede consecutivas. Default das funções de biblioteca permanece 1.
+
+## D039 — 2026-11-26 — Backfill separado do catálogo oficial
+As 10 competências fora da janela publicada (202101–202110) foram verificadas por HEAD (todas 200)
+e registradas em `data/metadata/catalog_extra.json` com `origin="direct-probe"`, `verified_at`,
+`etag` e `content_length`. O snapshot oficial nunca é poluído; `update` faz o merge dando
+precedência ao oficial. Escopo total: 70 competências, 1.791.361.900 bytes.
+
+## D040 — 2026-11-26 — SQLite operacional com WAL e upsert atômico
+Coleta manual e tarefa agendada podem coincidir. `get_conn()` passou a usar `timeout=15`,
+`journal_mode=WAL`, `busy_timeout=15000` e `synchronous=NORMAL`; `upsert_file` usa
+`INSERT ... ON CONFLICT(url) DO UPDATE ... RETURNING id` em vez de SELECT+INSERT. Consequência:
+duas execuções simultâneas não geram `database is locked` nem `UNIQUE constraint failed`.
+
+## D041 — 2026-11-26 — `TIPO_FOLHA` sem dicionário oficial: conjuntos versionados e LAI
+Pesquisa em fontes institucionais não localizou dicionário de dados nem lista de domínio de
+`TIPO_FOLHA`/`SIGLA_UA` (`docs/REFERENCIAS_EXTERNAS.md`). Decisão: nenhum agrupamento de tipos é
+tratado como fato; a "folha" é um conjunto nomeado e versionado, exibido junto de cada indicador, e
+`SIGLA_UA` recebe mapeamento versionado com confiança e evidência. A lacuna será endereçada por
+pedido LAI à Casa Civil/IplanRio, solicitando metadados (layout, domínio, formato), nunca linhas.
+
+## D042 — 2026-11-26 — Teto constitucional por vigência, nunca valor único
+O limite municipal é o subsídio do Prefeito (CF art. 37, XI, redação da EC 41/2003), com valores
+por período (R$ 31.914,03 até 13/12/2023; R$ 33.828,87; R$ 35.743,71 a partir de 02/2024;
+R$ 37.658,61 a partir de 02/2025). O módulo de teto deve usar tabela de vigência, declarar a base
+aplicada e classificar como inconclusivo quando a natureza da parcela não for determinável.
+`DESCONTOS EXCEDENTE DE TETO` é um desconto reportado, não o teto.
+
+## D043 — 2026-11-26 — IPCA pela tabela 1737 do SIDRA (variável 2266)
+Correção monetária usa o número-índice do IPCA (SIDRA 1737, variável 2266, mensal, base
+dez/1993=100), nunca a variação percentual (variável 63). A série é coletada e versionada com
+SHA-256, o fator é calculado em consulta e o mês de referência é declarado no resultado. Correção é
+opcional e jamais obrigatória.

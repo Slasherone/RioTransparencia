@@ -16,6 +16,11 @@
 | Paginação | Não há — todos os links ficam na mesma página |
 | Domínios acessados pelo código | Somente os dois acima (allowlist em `ingest/catalog.py`) |
 
+**Não existe dicionário de dados oficial** dos campos do CSV — nem para
+`TIPO_FOLHA`, nem para `SIGLA_UA` (pesquisa em `docs/REFERENCIAS_EXTERNAS.md` §1).
+A semântica das colunas precisa ser inferida com evidência e declarada como
+limitação em cada indicador.
+
 ### 1.1 Como a fonte funciona (observado)
 
 - A página lista os links com o texto: os arquivos "contêm a base consolidada
@@ -37,6 +42,11 @@
   (`ConnectionReset 10054`), read timeouts e `503 Service Unavailable`
   intermitentes (F5/BIG-IP na frente). O downloader usa retry com backoff e
   **retomada via Range/If-Range**; o fetch do catálogo também tem retry.
+- **Taxa de transferência é imprevisível**: 37–46 KB/s em 2026-11-25 e
+  1,1–2,6 MB/s por conexão em 2026-11-26 (mesmos ETags, mesmos SHAs), com
+  3,2–4,1 MB/s em 4 conexões e **zero** 503/resets no dia 26. Planejar pelo pior
+  caso e medir a cada lote; nenhum prazo deve ser prometido a partir de uma
+  medição isolada.
 
 ## 2. Catálogo coletado (2026-11-26)
 
@@ -47,6 +57,12 @@
 | Competência mais nova | 202610 |
 | Lacunas na série | nenhuma (60 meses consecutivos) |
 | Catálogo local | `data/metadata/catalog_<timestamp>.json` + `catalog_latest.json` |
+| Fora da janela publicada | **10 competências** (202101–202110) verificadas por HEAD direto em 2026-11-26: todas `200`, 244.318.823 B → `data/metadata/catalog_extra.json` |
+
+O catálogo publicado e o backfill ficam em **arquivos separados**: o snapshot
+oficial nunca é poluído com entradas obtidas por URL direta, e `update` faz o
+merge dando precedência ao oficial. Total do escopo decidido (70 competências):
+**1.791.361.900 bytes**.
 
 ### 2.1 Tamanhos observados (Content-Length via HEAD)
 
@@ -130,11 +146,13 @@ As duas foram baixadas com sucesso e verificadas por SHA-256 contra o
 | 202111 | 23.802.168 | `7ab2e6fa` | 2 (1 `ConnectionReset 10054`, depois sucesso) | 206 (retomada via `Range`) | `downloaded` |
 | 202610 | 28.882.171 | `19cff697` | 2 (1 `ReadTimeout`, depois sucesso) | 206 (retomada via `Range`) | `downloaded` |
 
-- Tempo observado: **8m35s** para 202111 (~46 KB/s) e **12m58s** para 202610
-  (~37 KB/s). É a ordem de grandeza que define o custo de coletar as 60
-  competências (~1,5 GB ⇒ ~10 h em uma conexão).
-- Ambas as transferências só terminaram após retomada de `.part`: a fonte
-  derruba a conexão no meio do stream com frequência.
+- Tempo observado em 2026-11-25: **8m35s** para 202111 (~46 KB/s) e **12m58s**
+  para 202610 (~37 KB/s). Em 2026-11-26 a mesma fonte entregou os mesmos arquivos
+  (mesmo SHA-256) em **9,5 s** e **11,0 s** (~2,5 MB/s por conexão), e 202512
+  (49,0 MB) em 12,1 s com 4 conexões (4,06 MB/s). A taxa varia por mais de uma
+  ordem de grandeza; o prazo da coleta depende da fonte no momento.
+- Ambas as transferências de 2026-11-25 só terminaram após retomada de `.part`:
+  a fonte derrubou a conexão no meio do stream.
 - Registro operacional: 2 linhas em `files` e 4 em `download_history`
   (2 falhas de rede + 2 sucessos `206`).
 
@@ -263,40 +281,121 @@ Valores monetários: as 6 colunas seguem `^\d+,\d{2}$` — vírgula decimal,
 (`999999,99`). O ETL pode usar parsing estrito; valor fora do padrão deve gerar
 erro registrado, nunca `null` silencioso.
 
+### 6.1 A chave natural NÃO é única
+
+A combinação `(MATRICULA, SIGLA_UA, TIPO_FOLHA)` **não identifica uma linha**:
+
+| Competência | Linhas | Chaves distintas | Linhas excedentes |
+| --- | ---: | ---: | ---: |
+| 202111 | 231.789 | 230.776 | 1.013 |
+| 202610 | 282.099 | 280.525 | 1.574 |
+
+Consequência: nenhum código pode assumir unicidade dessa chave. O ETL precisa
+de `source_line` (e do SHA-256 do arquivo) como parte da identidade do registro,
+e a duplicidade de chave deve ser sinalizada separadamente da duplicidade exata
+de linha (60/30 e 850/425). Investigue-se se são pagamentos distintos com os
+mesmos atributos ou repetição de registro — **não é possível decidir pela
+fonte**.
+
+### 6.2 A identidade contábil `bruto − descontos = líquido` NÃO se verifica
+
+Testada linha a linha com `Decimal` nas 4 colunas de desconto somadas:
+
+| Competência | `diff = 0` | `diff < 0` (líquido **maior**) | `diff > 0` | maior diferença |
+| --- | ---: | ---: | ---: | ---: |
+| 202111 | 31,75% | **68,25%** | 0,00% | R$ 104.028,06 |
+| 202610 | 67,23% | **32,77%** | 0,00% | R$ 213.359,32 |
+
+O desvio é **sempre negativo** (o líquido é maior ou igual a bruto − descontos),
+com mediana de R$ 654,26 / R$ 2.164,46 na parcela divergente. Controle de
+sanidade: nas linhas **sem nenhum desconto** (35.561 e 131.491), a identidade
+fecha em **100%** — o que confirma que a leitura está correta e que o desvio não
+é artefato de parsing.
+
+Interpretação possível (não conclusiva): as colunas de desconto não representam
+o total efetivamente deduzido do valor bruto reportado, ou existem verbas de
+ganho não presentes no arquivo. **Não se deve "corrigir" nada**: bruto, líquido e
+cada desconto são valores oficiais reportados; a diferença é um resíduo
+inexplicado pela fonte e deve ser exibida como tal.
+
+### 6.3 Normalização de rótulos e truncamento
+
+- `SIGLA_UA`: aplicar `upper` + `strip` + colapso de espaços **não altera** a
+  contagem de valores distintos (4.870 e 5.071) — não há variantes triviais de
+  caixa/espaço. Variações reais existem (códigos hierárquicos x nomes por
+  extenso) e exigem mapeamento documentado.
+- `TIPO_FOLHA`: 3 valores (202111) e 5 (202610) têm exatamente 20 caracteres,
+  compatível com **truncamento na origem** (`FOLHA DE GRATIFICAÇÃ`,
+  `FOLHA DE ADIANTAMENT`, `FOLHA NORMAL (Gari T`, `FOLHA DE ESTAGIARIOS`).
+  Rótulos truncados não devem ser "completados" por inferência; se dois valores
+  distintos colidirem após qualquer normalização, o fato precisa ser registrado.
+
 ## 7. Rastreabilidade e armazenamento local
 
 - Arquivo bruto imutável: `data/raw/<yyyy>/<mm>/ArquivoTC<YYYYMM>.csv`.
 - Versões anteriores (quando a fonte substitui o arquivo):
   `data/raw/<yyyy>/<mm>/versions/ArquivoTC<YYYYMM>.<sha8>.<timestamp>.csv`.
-- Registro operacional no SQLite (`data/operacional.sqlite3`):
+- Registro operacional no SQLite (`data/operacional.sqlite3`, WAL + `busy_timeout`):
   - `files`: url (única), competencia, path, sha256, size_bytes, collected_at,
     etag, last_modified, status (`pending|downloaded|updated|unchanged|skipped_too_large|failed`).
-  - `download_history`: uma linha por tentativa (inclusive checks sem download),
+  - `download_history`: uma linha por tentativa de coleta (inclusive checks sem download),
     com started_at/finished_at, http_status, bytes_downloaded, error.
 - Inspeções: `data/metadata/inspection_<YYYYMM>.json` (+ comparação
-  `inspection_compare_<A>_vs_<B>.json`).
-- Catálogos datados: `data/metadata/catalog_<timestamp>.json`.
+  `inspection_compare_<A>_vs_<B>.json`). Quando a versão do arquivo muda, a
+  inspeção anterior é preservada como `inspection_<YYYYMM>_<sha8>.json`.
+- Catálogos datados: `data/metadata/catalog_<timestamp>.json`; competências
+  obtidas fora da janela publicada: `data/metadata/catalog_extra.json`
+  (`origin: "direct-probe"`, `verified_at`, `etag`, `content_length`).
 - Logs: `data/logs/app.log` (rotativo).
+- Temporários de inspeção: `data/tmp/` (nunca o `%TEMP%` do sistema — o arquivo
+  transcodificado contém dados pessoais).
+
+### 7.1 O que a inspeção garante (v1.2.0)
+
+`integrity_checks` é um dicionário explícito; `integrity_ok` é `all(checks)`:
+
+| Check | Verifica |
+| --- | --- |
+| `rows_match_structure` | registros lidos == linhas físicas − cabeçalho |
+| `columns_match_structure` | colunas lidas == campos por linha |
+| `no_ragged_lines` | todas as linhas físicas têm o mesmo número de campos |
+| `no_truncation` | `truncate_ragged_lines` não foi usado |
+| `encoding_clean` | transcode estrito, sem `errors="replace"` |
+| `header_plausible` | nenhum nome de coluna parece valor de dado |
+| `sha_matches_registry` / `size_matches_registry` | (quando via registry) disco == banco |
+
+Privacidade da inspeção: **nunca** são publicados `numeric_min/max` de colunas
+identificadoras ou monetárias (matrícula + remuneração reidentificam pessoa);
+`distinct_values` só aparece para colunas cujos valores são todos datas. O
+caminho no JSON é relativo a `data/`.
 
 ## 8. Como executar a coleta
 
 ```powershell
 .\.venv\Scripts\python.exe -m riotransparencia.ingest catalog
-.\.venv\Scripts\python.exe -m riotransparencia.ingest update --competencias 202111,202610
-.\.venv\Scripts\python.exe -m riotransparencia.ingest inspect --competencias 202111,202610 --compare
+.\.venv\Scripts\python.exe -m riotransparencia.ingest backfill --from 202101 --to 202110
+.\.venv\Scripts\python.exe -m riotransparencia.ingest update --concurrency 4
+.\.venv\Scripts\python.exe -m riotransparencia.ingest inspect --compare
 ```
 
-`update` sem `--competencias` verifica o catálogo inteiro de forma incremental
-(HEAD + GET condicional; só baixa o que é novo ou mudou). `--force` re-baixa
-ignorando ETag/Last-Modified (ainda assim versiona se o conteúdo mudar).
-Limite de segurança por arquivo: `--max-size-bytes` (padrão 1 GiB) — acima
-disso o arquivo é pulado com status `skipped_too_large` e exige decisão
-explícita do operador.
+`update` sem `--competencias` verifica todo o catálogo (oficial + backfill) de
+forma incremental: HEAD + GET condicional; só baixa o que é novo ou mudou.
+`--concurrency N` (1..8, padrão 4) baixa cada arquivo em faixas `Range`
+paralelas, com verificação de `Content-Range`, tamanho total e SHA-256; se a
+fonte ignorar `Range` ou não anunciar tamanho, cai para sequencial e registra o
+modo. Após 2 falhas de rede consecutivas a execução recua para 1 conexão.
+`--force` re-baixa ignorando ETag/Last-Modified (ainda versiona se o conteúdo
+mudar). Limite de segurança por arquivo: `--max-size-bytes` (padrão 1 GiB).
+
+`backfill` só faz `HEAD` (não baixa nada): grava existentes, ausentes (404) e
+inconclusivos (falha de rede) em `catalog_extra.json` e retorna 1 se restar
+inconclusivo.
 
 `inspect` confere a contagem de registros contra a varredura estrutural do
 arquivo e imprime aviso quando `integrity_ok` é falso. O código de saída do CLI
 é confiável para agendamento (logs vão para stdout e arquivo, não para stderr —
-ver `DECISION_LOG` D008).
+ver `DECISION_LOG` D009). O que a inspeção garante (e o que não garante) está em
+§7.1.
 
 ## 9. Limitações e riscos conhecidos
 
@@ -306,9 +405,11 @@ ver `DECISION_LOG` D008).
    **202001 retorna 404**. Ou seja, há margem para *backfill* de ~5 anos, mas
    arquivos fora do catálogo podem desaparecer sem aviso — devem ser coletados
    cedo e registrados como "fora da janela publicada".
-2. **Servidor instável e lento**: ~37–46 KB/s por conexão, com resets
-   (`ConnectionReset 10054`), read timeouts e `503` intermitentes (F5/BIG-IP).
-   Coleta completa de 1,47 GiB exige ~10 h em uma conexão sequencial.
+2. **Servidor instável e de taxa imprevisível**: 37–46 KB/s em 2026-11-25 e
+   1,1–2,6 MB/s por conexão em 2026-11-26; resets (`ConnectionReset 10054`),
+   read timeouts e `503` intermitentes (F5/BIG-IP). Em 2026-11-26 não houve
+   nenhuma falha em 10 downloads completos (~218 MB). Retry/backoff/retomada
+   continuam obrigatórios, e nenhum prazo deve ser prometido sem medição.
 3. **Substituição silenciosa de arquivos**: a fonte atualiza nos dias 7/12/20
    sem changelog. Evidência: `Last-Modified` de 202111 é **2026-11-20**, isto é,
    competências antigas também são substituídas. Sem ETag/SHA-256 + versionamento,

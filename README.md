@@ -43,5 +43,8 @@ data/                   # dados locais (fora do Git)
 - `AGENTS.md` — regras obrigatórias para agentes de IA neste repositório.
 - `docs/DATA_SOURCES.md` — fonte oficial, catálogo, formato, schema, grão e limitações.
 - `docs/OPERATIONS.md` — coleta, agendamento, backup, restauração e diagnóstico.
+- `docs/REFERENCIAS_EXTERNAS.md` — dicionário ausente, teto constitucional, série do IPCA.
+- `docs/ARCHITECTURE.md` — arquitetura de dados e software.
+- `docs/DATA_MODEL.md` — modelo conceitual e físico do armazenamento analítico.
 - `docs/DECISION_LOG.md` — decisões técnicas registradas.
 - `PROJECT_STATUS.md` — progresso e pendências.

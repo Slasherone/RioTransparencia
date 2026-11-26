@@ -20,28 +20,45 @@ Os dados ficam em `data/` (fora do Git): `raw/`, `processed/`, `parquet/`,
 .\scripts\update_data.ps1 -Competencias 202111,202610  # só competências específicas
 .\scripts\update_data.ps1 -SkipCatalog                 # usa catalog_latest.json local
 .\scripts\update_data.ps1 -Force                       # rebaixa ignorando ETag/Last-Modified
+.\scripts\update_data.ps1 -Concurrency 1               # força download sequencial
 ```
 
 O script chama o CLI em `python -m riotransparencia.ingest` e retorna **código de
-saída confiável** (0 = ok, 1 = falha), adequado ao Agendador de Tarefas.
+saída confiável** (0 = ok, 1 = falha de coleta ou de integridade), adequado ao
+Agendador de Tarefas.
 
 ### Comandos diretos
 
 ```powershell
 .\.venv\Scripts\python.exe -m riotransparencia.ingest catalog
-.\.venv\Scripts\python.exe -m riotransparencia.ingest update --attempts 12
+.\.venv\Scripts\python.exe -m riotransparencia.ingest backfill --from 202101 --to 202110
+.\.venv\Scripts\python.exe -m riotransparencia.ingest update --concurrency 4
 .\.venv\Scripts\python.exe -m riotransparencia.ingest inspect --compare
 ```
 
 ### Backfill fora da janela publicada
 
 A página lista 60 competências, mas o repositório ainda serve URLs diretas mais
-antigas (verificado em 2026-11-26: 202101–202110 → 200; 202001 → 404). Para
-coletar uma competência fora do catálogo, acrescente-a ao payload do catálogo
-com a origem marcada antes de rodar `update`; o downloader valida o domínio e
-registra a URL — mas **não** inventa entradas. Enquanto esse suporte dedicado não
-existe, use `--competencias` com um `catalog_latest.json` editado localmente,
-registrando a decisão em `DECISION_LOG.md`.
+antigas (verificado em 2026-11-26: 202101–202110 → 200; 202001 → 404).
+
+```powershell
+.\.venv\Scripts\python.exe -m riotransparencia.ingest backfill --from 202101 --to 202110
+```
+
+`backfill` só faz `HEAD` (ou `GET` de 1 byte quando o servidor não aceita HEAD):
+não baixa CSV. Grava `data/metadata/catalog_extra.json` com `origin="direct-probe"`,
+`verified_at`, `etag` e `content_length`, e separa `absent` (404) de
+`inconclusive` (falha de rede — repita depois). `update` mescla esse arquivo ao
+catálogo oficial, dando precedência ao oficial.
+
+### Concorrência
+
+`--concurrency N` (1..8, padrão 4) baixa cada arquivo em faixas `Range`
+paralelas, conferindo `Content-Range`, tamanho total e SHA-256. Se a fonte
+ignorar `Range`/`Content-Length`, cai para sequencial e registra o modo. Após 2
+falhas de rede consecutivas a execução recua para 1 conexão (D038). A taxa da
+fonte variou de 37 KB/s a 4 MB/s entre 25 e 26/11/2026 — meça antes de prometer
+prazo.
 
 ## 3. Agendamento (Agendador de Tarefas do Windows)
 
@@ -80,18 +97,23 @@ Sinais de problema:
 
 ## 5. Backup e restauração
 
-Backup (copiar, nunca mover):
+O SQLite opera em **WAL** (D040). Copiar apenas `operacional.sqlite3` pode perder
+transações que ainda estão no `-wal`. Use o backup online do próprio SQLite:
 
 ```powershell
 $stamp = Get-Date -Format 'yyyyMMdd_HHmmss'
-Copy-Item data\operacional.sqlite3 "data\backups\operacional_$stamp.sqlite3"
+.\.venv\Scripts\python.exe -c "import sqlite3; src=sqlite3.connect('data/operacional.sqlite3'); dst=sqlite3.connect(r'data/backups/operacional_$stamp.sqlite3'); src.backup(dst); dst.close(); src.close()"
 ```
 
-- Os CSVs em `data/raw/` são imutáveis e versionados; para preservá-los,
-  copie a pasta (ou só `versions/`) para outro volume.
-- Restauração: pare o backend, substitua `data/operacional.sqlite3` pela cópia e
-  reinicie. Os `files` podem ser reconstruídos com `catalog` + `update`
-  (os arquivos em `raw/` não são apagados por isso).
+Alternativa sem Python: parar o backend e copiar `operacional.sqlite3`,
+`operacional.sqlite3-wal` e `operacional.sqlite3-shm` juntos.
+
+- Os CSVs em `data/raw/` são imutáveis e versionados; para preservá-los, copie a
+  pasta (ou só `versions/`) para outro volume.
+- Restauração: pare o backend, apague `-wal`/`-shm`, substitua o `.sqlite3` pela
+  cópia e reinicie.
+- Perder o banco **não** perde `raw/`: o novo `update` reconhece o arquivo em
+  disco, compara o SHA-256 e arquiva a versão antiga antes de substituir (D037).
 - Nunca edite um CSV em `data/raw/`: a integridade é verificada por SHA-256.
 
 ## 6. Diagnóstico rápido
