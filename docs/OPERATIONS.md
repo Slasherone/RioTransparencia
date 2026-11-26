@@ -129,7 +129,28 @@ Get-Content data\logs\app.log -Tail 50
 .\scripts\run_tests.ps1
 ```
 
-## 7. Privacidade operacional
+## 7. API local de metadados
+
+O backend sobe em `http://127.0.0.1:8000`. Rotas de leitura, apenas metadados e
+agregados (nunca nome, matrícula ou valor individual):
+
+| Rota | Conteúdo |
+| --- | --- |
+| `/api/health` | serviço de pé |
+| `/api/status` | diretórios, banco, nº de arquivos/competências, bytes, última coleta |
+| `/api/base/resumo` | competências, período, bytes em disco, registros somados, taxa de integridade |
+| `/api/competencias` | por competência: status, tamanho, SHA curto, origem (`catalogo`/`backfill`), inspeção |
+| `/api/competencias/{AAAAMM}` | detalhe: URL, ETag, Last-Modified, inspeção completa, histórico de tentativas |
+| `/api/atualizacoes?limit=&offset=` | histórico de coletas paginado |
+| `/api/qualidade` | por competência e global: `missing` por coluna, duplicidades, `integrity_checks` |
+
+- SQLite é aberto em `mode=ro` + `PRAGMA query_only`; a API nunca migra schema.
+- Falta de arquivo/JSON corrompido não derruba a rota: o campo `avisos` explica.
+- Cache em memória de 5 s para as inspeções (invalidação por `mtime`).
+- Respostas **não** incluem dados pessoais; rota detalhada de registros exigirá
+  decisão explícita e ação do usuário (D023/D047).
+
+## 8. Privacidade operacional
 
 - Os CSVs contêm nomes, matrículas e valores: são dados pessoais.
 - Nada de `data/` vai para o Git, para a nuvem ou para serviços externos.

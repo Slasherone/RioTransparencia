@@ -150,3 +150,18 @@ remove linhas em branco, contando-as, e a detecção de encoding valida o arquiv
 `latin-1` (mapeamento byte→codepoint sem perda) quando cp1252 falha. `errors="replace"` continua
 proibido: se ocorrer, `encoding_clean=false`. Consequência: 70/70 competências com
 `integrity_ok=true` e nenhum caractere substituído.
+
+## D046 — 2026-11-26 — `folha_mensal@1` = `TIPO_FOLHA 'NORMAL'`
+Decisão do usuário, diante da ausência de dicionário oficial (D041): o conjunto padrão da folha
+mensal contém apenas registros com `TIPO_FOLHA = 'NORMAL'`. Complementos e eventos
+(`PREVNORMAL`, `SUPLEMENTO 18`, 13º, férias, rescisão e demais valores do domínio) vivem em
+conjuntos próprios, nomeados e versionados, que **acompanham** todo indicador. Nenhuma métrica
+soma tipos de naturezas diferentes sem declarar o conjunto. Alterações exigem nova versão do
+conjunto, nunca redefinição silenciosa.
+
+## D047 — 2026-11-26 — API só expõe metadados e agregados
+As rotas `/api/competencias`, `/api/atualizacoes`, `/api/base/resumo` e `/api/qualidade` leem
+SQLite em `mode=ro` (com `PRAGMA query_only`) e os JSONs de inspeção, devolvendo contagens, somas,
+taxas, hashes e nomes de coluna — nunca nome, matrícula ou valor individual. Falha de arquivo ou
+JSON corrompido não derruba a rota: aparece em `avisos`. Qualquer rota com registro individual
+exige decisão explícita do usuário (porta detalhada, D023).

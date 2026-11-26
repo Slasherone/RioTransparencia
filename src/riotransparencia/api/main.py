@@ -8,6 +8,9 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from riotransparencia import APP_NAME, APP_VERSION
+from riotransparencia.api.errors import registrar_handlers
+from riotransparencia.api.routers import atualizacoes, competencias, qualidade
+from riotransparencia.api.services.metadata import MetadataService
 from riotransparencia.core.config import Settings, get_settings
 from riotransparencia.core.logging import setup_logging
 
@@ -18,7 +21,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     setup_logging(settings.log_level, settings.logs_dir)
     settings.ensure_dirs()
 
+    service = MetadataService(settings)
+
     app = FastAPI(title=APP_NAME, version=APP_VERSION)
+    app.state.metadata_service = service
     app.add_middleware(
         CORSMiddleware,
         allow_origins=[
@@ -28,6 +34,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         allow_methods=["*"],
         allow_headers=["*"],
     )
+    registrar_handlers(app)
 
     @app.get("/api/health")
     def health() -> dict:
@@ -48,7 +55,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "data_dir": str(settings.data_dir),
             "dirs_ready": all(d.exists() for d in settings.all_dirs()),
             "db_exists": settings.db_path.exists(),
+            **service.status_resumo(),
         }
+
+    app.include_router(competencias.router, prefix="/api")
+    app.include_router(atualizacoes.router, prefix="/api")
+    app.include_router(qualidade.router, prefix="/api")
 
     return app
 

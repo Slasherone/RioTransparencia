@@ -1,0 +1,235 @@
+"""Modelos Pydantic v2 das respostas de metadados/agregados da API.
+
+Nenhum modelo aqui expõe linhas, nomes, matrículas, CPF ou valores
+individuais. Os campos são contagens, somas, hashes, tamanhos, tempos e
+metadados estruturais. Nomes de colunas aparecem apenas como rótulos de
+schema (por exemplo, "MATRICULA" em ``MissingColuna``), nunca como valores.
+"""
+
+from __future__ import annotations
+
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+Origem = Literal["catalogo", "backfill", "desconhecida"]
+
+
+class _Modelo(BaseModel):
+    """Base com ``extra='forbid'``: contrato fechado e explícito."""
+
+    model_config = ConfigDict(extra="forbid")
+
+
+class InspecaoResumo(_Modelo):
+    """Resumo da inspeção usado na listagem de competências."""
+
+    rows: int | None = None
+    integrity_ok: bool | None = None
+    checks_falhos: list[str] = Field(default_factory=list)
+
+
+class CompetenciaItem(_Modelo):
+    """Uma linha da listagem ``GET /api/competencias``."""
+
+    competencia: str
+    status: str | None = None
+    size_bytes: int | None = None
+    sha256: str | None = Field(default=None, description="8 primeiros caracteres do SHA-256")
+    collected_at: str | None = None
+    origem: Origem = "desconhecida"
+    inspecao: InspecaoResumo | None = None
+
+
+class CompetenciasResponse(_Modelo):
+    """Envelope da listagem de competências."""
+
+    total: int
+    competencias: list[CompetenciaItem]
+    avisos: list[str] = Field(default_factory=list)
+
+
+class EstruturaInspecao(_Modelo):
+    """``structure`` da inspeção (contagens físicas, sem conteúdo de linha)."""
+
+    physical_lines: int | None = None
+    blank_lines: int | None = None
+    non_empty_lines: int | None = None
+    field_count_distribution: dict[str, int] | None = None
+    distinct_field_counts: int | None = None
+    ragged: bool | None = None
+    double_quote_chars: int | None = None
+    double_quote_lines: int | None = None
+
+
+class Duplicidades(_Modelo):
+    """Duplicidades exatas detectadas na inspeção (contagens agregadas)."""
+
+    groups: int | None = None
+    rows_involved: int | None = None
+    redundant_rows: int | None = None
+
+
+class InspecaoDetalhe(_Modelo):
+    """Detalhe da inspeção de uma competência."""
+
+    gerado_em: str | None = None
+    versao: str | None = None
+    rows: int | None = None
+    rows_expected: int | None = None
+    integrity_ok: bool | None = None
+    integrity_checks: dict[str, bool] = Field(default_factory=dict)
+    checks_falhos: list[str] = Field(default_factory=list)
+    notes: list[str] = Field(default_factory=list)
+    structure: EstruturaInspecao | None = None
+    duplicidades: Duplicidades | None = None
+
+
+class HistoricoResumo(_Modelo):
+    """Resumo das tentativas de coleta de um arquivo (sem dados pessoais)."""
+
+    tentativas: int = 0
+    por_status_http: dict[str, int] = Field(default_factory=dict)
+    sucessos: int = 0
+    falhas: int = 0
+    bytes_baixados: int = 0
+    primeira_tentativa_em: str | None = None
+    ultima_tentativa_em: str | None = None
+    ultima_falha_em: str | None = None
+
+
+class CompetenciaDetalhe(_Modelo):
+    """Resposta de ``GET /api/competencias/{competencia}``."""
+
+    competencia: str
+    status: str | None = None
+    size_bytes: int | None = None
+    sha256: str | None = Field(default=None, description="SHA-256 completo")
+    sha256_curto: str | None = Field(default=None, description="8 primeiros caracteres")
+    collected_at: str | None = None
+    origem: Origem = "desconhecida"
+    url: str | None = None
+    etag: str | None = None
+    last_modified: str | None = None
+    inspecao: InspecaoDetalhe | None = None
+    historico: HistoricoResumo = Field(default_factory=HistoricoResumo)
+    avisos: list[str] = Field(default_factory=list)
+
+
+class AtualizacaoItem(_Modelo):
+    """Uma tentativa de coleta em ``GET /api/atualizacoes``."""
+
+    id: int
+    competencia: str | None = None
+    started_at: str | None = None
+    finished_at: str | None = None
+    http_status: int | None = None
+    bytes_downloaded: int | None = None
+    attempts: int | None = None
+    bytes_partial: int | None = None
+    error: str | None = None
+    status_arquivo: str | None = None
+
+
+class AtualizacoesResponse(_Modelo):
+    """Envelope paginado do histórico de coletas."""
+
+    total: int
+    limit: int
+    offset: int
+    itens: list[AtualizacaoItem]
+    avisos: list[str] = Field(default_factory=list)
+
+
+class Periodo(_Modelo):
+    """Competência mínima e máxima conhecidas."""
+
+    minimo: str | None = None
+    maximo: str | None = None
+
+
+class QualidadeResumo(_Modelo):
+    """Taxa de competências íntegras segundo as inspeções."""
+
+    competencias_integras: int = 0
+    competencias_com_inspecao: int = 0
+    competencias_sem_inspecao: int = 0
+    taxa_integridade: float | None = None
+
+
+class BaseResumoResponse(_Modelo):
+    """Agregados da base em ``GET /api/base/resumo``."""
+
+    n_competencias: int
+    periodo: Periodo
+    bytes_totais_disco: int
+    n_registros: int
+    n_competencias_integridade_falha: int
+    ultima_coleta_sucesso: str | None = None
+    qualidade: QualidadeResumo
+    avisos: list[str] = Field(default_factory=list)
+
+
+class MissingColuna(_Modelo):
+    """Coluna com valores ausentes em uma competência."""
+
+    coluna: str
+    missing: int
+
+
+class MissingColunaGlobal(_Modelo):
+    """Agregação de valores ausentes de uma coluna em todas as competências."""
+
+    coluna: str
+    missing_total: int
+    missing_rate_media: float
+    competencias_afetadas: int
+
+
+class QualidadeCompetencia(_Modelo):
+    """Qualidade agregada de uma competência."""
+
+    competencia: str
+    rows: int | None = None
+    missing_total: int = 0
+    colunas_com_missing: list[MissingColuna] = Field(default_factory=list)
+    duplicidades: Duplicidades | None = None
+    integrity_ok: bool | None = None
+    integrity_checks: dict[str, bool] = Field(default_factory=dict)
+    checks_falhos: list[str] = Field(default_factory=list)
+
+
+class QualidadeGlobal(_Modelo):
+    """Resumo global de qualidade (médias e percentuais)."""
+
+    competencias_com_inspecao: int = 0
+    competencias_integras: int = 0
+    taxa_integridade: float | None = None
+    rows_total: int = 0
+    rows_media: float | None = None
+    duplicidades_grupos_total: int = 0
+    duplicidades_linhas_redundantes_total: int = 0
+    duplicidades_rows_involved_total: int = 0
+    missing_total: int = 0
+    taxa_missing_global: float | None = None
+    checks_falhos_total: dict[str, int] = Field(default_factory=dict)
+
+
+class QualidadeResponse(_Modelo):
+    """Resposta de ``GET /api/qualidade``."""
+
+    resumo_global: QualidadeGlobal
+    missing_por_coluna: list[MissingColunaGlobal] = Field(default_factory=list)
+    competencias: list[QualidadeCompetencia] = Field(default_factory=list)
+    competencias_sem_inspecao: list[str] = Field(default_factory=list)
+    avisos: list[str] = Field(default_factory=list)
+
+
+class ProblemDetail(_Modelo):
+    """Formato único de erro (problem details, ARCHITECTURE §11.4)."""
+
+    tipo: str
+    titulo: str
+    detalhe: str
+    campo: str | None = None
+    correlation_id: str
