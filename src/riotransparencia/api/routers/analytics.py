@@ -14,13 +14,18 @@ from fastapi import APIRouter, Depends, Query
 
 from riotransparencia.api.deps import get_analytics_service
 from riotransparencia.api.schemas import (
+    AnomaliasRegistrosResponse,
+    AnomaliasResponse,
     ComposicaoResponse,
     ConcentracaoResponse,
     DistribuicaoResponse,
     EvolucaoTipoResponse,
+    PerfilResponse,
     RankingResponse,
     ResumoResponse,
     SerieResponse,
+    SupersalariosResponse,
+    TetoResponse,
 )
 from riotransparencia.api.services.analytics import AnalyticsService
 
@@ -148,3 +153,120 @@ def evolucao_tipo(
 ) -> EvolucaoTipoResponse:
     """Séries paralelas de até cinco tipos no período; não soma naturezas distintas."""
     return service.evolucao_tipo(de, ate, tipos, metrica)
+
+
+@router.get("/supersalarios", response_model=SupersalariosResponse)
+def supersalarios(
+    competencia: CompetenciaQuery,
+    service: ServiceDep,
+    conjunto: ConjuntoQuery = None,
+    faixas: Annotated[
+        str | None,
+        Query(
+            max_length=200,
+            description=(
+                "Limites absolutos de valor bruto separados por vírgula (piso "
+                "inclusivo). Padrão: 20000,30000,40000,50000."
+            ),
+        ),
+    ] = None,
+) -> SupersalariosResponse:
+    """Registros acima de faixas absolutas, por tipo, e recorrência agregada.
+
+    Faixas são filtros analíticos, não limites jurídicos. A recorrência percorre
+    toda a série do conjunto e devolve apenas a distribuição agregada — nunca
+    matrícula ou nome.
+    """
+    return service.supersalarios(competencia, conjunto, faixas)
+
+
+@router.get("/anomalias", response_model=AnomaliasResponse)
+def anomalias(
+    competencia: CompetenciaQuery,
+    service: ServiceDep,
+    conjunto: ConjuntoQuery = None,
+    metodo: Annotated[
+        Literal["iqr", "zscore"], Query(description="Método estatístico.")
+    ] = "iqr",
+    limiar: Annotated[
+        float | None,
+        Query(
+            gt=0,
+            le=10,
+            description=(
+                "Limiar do método. Padrões: 1.5 para IQR e 3 para z-score."
+            ),
+        ),
+    ] = None,
+) -> AnomaliasResponse:
+    """Outliers de valor bruto por IQR ou z-score.
+
+    ``outliers`` soma as duas caudas; as contagens inferior e superior aparecem
+    separadas. Outlier **não** é irregularidade. A rota é agregada e não expõe
+    nome nem matrícula.
+    """
+    return service.anomalias(competencia, conjunto, metodo, limiar)
+
+
+@router.get("/anomalias/registros", response_model=AnomaliasRegistrosResponse)
+def anomalias_registros(
+    competencia: CompetenciaQuery,
+    service: ServiceDep,
+    conjunto: ConjuntoQuery = None,
+    metodo: Annotated[
+        Literal["iqr", "zscore"], Query(description="Método estatístico.")
+    ] = "iqr",
+    limiar: Annotated[
+        float | None,
+        Query(gt=0, le=10, description="Limiar do método (padrões: 1.5 IQR / 3 z-score)."),
+    ] = None,
+    limite: Annotated[int, Query(ge=1, le=500, description="Registros retornados.")] = 50,
+) -> AnomaliasRegistrosResponse:
+    """**Porta detalhada (D023):** registros marcados como outliers.
+
+    Devolve ``nome``, ``matrícula`` e valores individuais. Uso apenas local e
+    explícito do operador; não deve ser consumida pelo Rio Copilot, por
+    subagentes remotos nem por exportações agregadas.
+    """
+    return service.anomalias_registros(competencia, conjunto, metodo, limiar, limite)
+
+
+@router.get("/teto", response_model=TetoResponse)
+def teto(
+    competencia: CompetenciaQuery,
+    service: ServiceDep,
+    conjunto: ConjuntoQuery = None,
+) -> TetoResponse:
+    """Classificação indicativa em relação ao subsídio do Prefeito.
+
+    Usa tabela de vigência (nunca valor único) e ``valor_bruto`` como base. A
+    fonte não informa quais parcelas entram no teto: a classificação é
+    indicativa e nunca conclusão jurídica.
+    """
+    return service.teto(competencia, conjunto)
+
+
+@router.get("/perfil", response_model=PerfilResponse)
+def perfil(
+    matricula: Annotated[
+        str,
+        Query(
+            min_length=1,
+            max_length=32,
+            pattern=r"^[0-9A-Za-z._-]+$",
+            description="Matrícula como texto exato; zeros à esquerda são preservados.",
+        ),
+    ],
+    service: ServiceDep,
+    conjunto: ConjuntoQuery = None,
+    limite_competencias: Annotated[
+        int, Query(ge=1, le=70, description="Competências mais recentes da matrícula.")
+    ] = 70,
+) -> PerfilResponse:
+    """**Porta detalhada (D023):** histórico individual de uma matrícula.
+
+    Devolve vínculos observados (separados, nunca consolidados), série de
+    registros, resumo e posição por registro. Uso apenas local; não deve ser
+    consumida pelo Rio Copilot nem por exportações agregadas.
+    """
+    return service.perfil(matricula, conjunto, limite_competencias)

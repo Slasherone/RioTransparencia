@@ -26,6 +26,22 @@ class ParametroInvalido(Exception):
         self.campo = campo
 
 
+class ServicoIndisponivel(Exception):
+    """Dependência temporalmente indisponível (HTTP 503), com avisos ao cliente."""
+
+    def __init__(
+        self,
+        detalhe: str,
+        *,
+        avisos: list[str] | None = None,
+        campo: str | None = None,
+    ) -> None:
+        super().__init__(detalhe)
+        self.detalhe = detalhe
+        self.avisos = list(avisos or [])
+        self.campo = campo
+
+
 def _problem_detail(
     request: Request, *, tipo: str, titulo: str, detalhe: str, campo: str | None
 ) -> dict:
@@ -67,3 +83,17 @@ def registrar_handlers(app: FastAPI) -> None:
                 campo=exc.campo,
             ),
         )
+
+    @app.exception_handler(ServicoIndisponivel)
+    async def _tratar_indisponivel(
+        request: Request, exc: ServicoIndisponivel
+    ) -> JSONResponse:
+        conteudo = _problem_detail(
+            request,
+            tipo="servico_indisponivel",
+            titulo="Serviço indisponível",
+            detalhe=exc.detalhe,
+            campo=exc.campo,
+        )
+        conteudo["avisos"] = exc.avisos
+        return JSONResponse(status_code=503, content=conteudo)

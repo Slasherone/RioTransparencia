@@ -1,9 +1,11 @@
 """Modelos Pydantic v2 das respostas de metadados/agregados da API.
 
-Nenhum modelo aqui expõe linhas, nomes, matrículas, CPF ou valores
-individuais. Os campos são contagens, somas, hashes, tamanhos, tempos e
-metadados estruturais. Nomes de colunas aparecem apenas como rótulos de
-schema (por exemplo, "MATRICULA" em ``MissingColuna``), nunca como valores.
+A maioria dos modelos aqui expõe apenas contagens, somas, hashes, tamanhos,
+tempos e metadados estruturais. As **portas detalhadas** (D023) —
+``RankingItem``, ``AnomaliaRegistroItem`` e ``PerfilResponse`` — são as únicas
+que carregam nome, matrícula ou valores individuais, e isso está documentado em
+cada modelo. Nomes de colunas aparecem como rótulos de schema (por exemplo,
+"MATRICULA" em ``MissingColuna``), nunca como valores.
 """
 
 from __future__ import annotations
@@ -421,5 +423,262 @@ class EvolucaoTipoResponse(_Modelo):
     """``GET /api/analytics/evolucao-tipo`` — comparação entre tipos."""
 
     series: list[EvolucaoTipoSerie]
+    envelope: Envelope
+    avisos: list[str] = Field(default_factory=list)
+
+
+# ===========================================================================
+# Analíticos (Fase 6) — supersalários, anomalias, teto e perfil (D019/D023)
+# ===========================================================================
+
+
+class SupersalarioFaixa(_Modelo):
+    """Faixa absoluta de valor bruto em ``GET /api/analytics/supersalarios``.
+
+    ``limite`` é o piso da faixa (inclusivo): ``valor_bruto >= limite``. A
+    faixa é um filtro analítico, nunca um limite jurídico.
+    """
+
+    limite: str = Field(description="Piso inclusivo da faixa, como string decimal.")
+    rotulo: str
+    registros: int
+    matriculas_distintas: int
+    soma_bruto: str
+    participacao_registros: float = Field(
+        description="Registros da faixa / registros da competência no conjunto (0 a 1)."
+    )
+    participacao_soma: float = Field(
+        description="Soma bruta da faixa / soma bruta da competência no conjunto (0 a 1)."
+    )
+
+
+class SupersalarioTipo(_Modelo):
+    """Distribuição por tipo de folha acima da menor faixa (``faixa_base``)."""
+
+    tipo_folha: str
+    registros: int
+    matriculas_distintas: int
+    soma_bruto: str
+
+
+class RecorrenciaFaixa(_Modelo):
+    """Quantidade de matrículas que ficaram acima da faixa base em N competências."""
+
+    vezes: int
+    matriculas: int
+
+
+class Recorrencia(_Modelo):
+    """Recorrência agregada na série inteira do conjunto.
+
+    A distribuição conta apenas matrículas que ficaram acima de ``faixa_base``
+    em **pelo menos uma** competência; ``vezes`` é o número de competências
+    distintas. Nenhuma matrícula é exposta.
+    """
+
+    faixa_base: str
+    distribuicao: list[RecorrenciaFaixa]
+    maximo: int
+    matriculas_acima_alguma_vez: int = 0
+
+
+class SupersalariosResponse(_Modelo):
+    """``GET /api/analytics/supersalarios`` — faixas e recorrência agregadas."""
+
+    competencia: str
+    faixas: list[SupersalarioFaixa]
+    por_tipo: list[SupersalarioTipo]
+    recorrencia: Recorrencia
+    envelope: Envelope
+    avisos: list[str] = Field(default_factory=list)
+
+
+class AnomaliaReferencia(_Modelo):
+    """Referência estatística usada para marcar os outliers."""
+
+    n: int
+    limite_inferior: str | None
+    limite_superior: str | None
+    q1: str | None = None
+    q3: str | None = None
+    iqr: str | None = None
+    media: str | None = None
+    desvio_padrao: str | None = None
+    desvio_tipo: Literal["populacional"] = "populacional"
+
+
+class AnomaliaPorTipo(_Modelo):
+    """Registros e outliers de um tipo de folha."""
+
+    tipo_folha: str
+    registros: int
+    outliers: int
+
+
+class AnomaliaFaixaValor(_Modelo):
+    """Faixa analítica fixa de valor bruto, com contagem de outliers dentro dela."""
+
+    rotulo: str
+    registros: int
+    outliers: int
+
+
+class AnomaliasResponse(_Modelo):
+    """``GET /api/analytics/anomalias`` — outliers estatísticos agregados.
+
+    ``outliers`` soma as duas caudas; ``outliers_inferiores`` e
+    ``outliers_superiores`` são expostos para que nenhuma cauda seja omitida.
+    Outlier **não** é irregularidade.
+    """
+
+    metodo: Literal["iqr", "zscore"]
+    limiar: float
+    referencia: AnomaliaReferencia
+    total_registros: int
+    outliers: int
+    outliers_inferiores: int
+    outliers_superiores: int
+    taxa: float
+    por_tipo: list[AnomaliaPorTipo]
+    faixas_valor: list[AnomaliaFaixaValor]
+    envelope: Envelope
+    avisos: list[str] = Field(default_factory=list)
+
+
+class AnomaliaRegistroItem(_Modelo):
+    """Registro individual marcado — **porta detalhada** (D023)."""
+
+    posicao: int
+    nome: str
+    matricula: str
+    sigla_ua: str
+    tipo_folha: str
+    valor_bruto: str
+    registros_na_chave: int
+    criterio: Literal["iqr_acima", "iqr_abaixo", "zscore_acima", "zscore_abaixo"]
+    limite_aplicado: str
+    desvio: str = Field(description="Distância absoluta além do limite aplicado.")
+
+
+class AnomaliasRegistrosResponse(_Modelo):
+    """``GET /api/analytics/anomalias/registros`` — porta detalhada, uso local."""
+
+    metodo: Literal["iqr", "zscore"]
+    limiar: float
+    total_outliers: int
+    retornados: int
+    itens: list[AnomaliaRegistroItem]
+    envelope: Envelope
+    avisos: list[str] = Field(default_factory=list)
+
+
+class TetoInfo(_Modelo):
+    """Valor do teto aplicável à competência e sua vigência."""
+
+    valor: str
+    vigencia_inicio: str
+    vigencia_fim: str | None
+    norma: str
+    confianca: str
+    valor_presumido: bool
+
+
+class TetoClassificacao(_Modelo):
+    """Classificação indicativa por valor bruto e sinal de desconto de teto.
+
+    As categorias **podem se sobrepor**: ``acima_do_teto`` e
+    ``com_desconto_excedente_teto`` não são mutuamente exclusivas.
+    ``dentro`` é o resto (nem acima do teto nem com desconto excedente).
+    """
+
+    total: int
+    acima_do_teto: int
+    com_desconto_excedente_teto: int
+    acima_e_com_desconto: int = 0
+    dentro: int
+
+
+class TetoPorTipo(_Modelo):
+    """Classificação indicativa por tipo de folha."""
+
+    tipo_folha: str
+    registros: int
+    acima_do_teto: int
+    com_desconto_excedente_teto: int
+    dentro: int
+
+
+class TetoResponse(_Modelo):
+    """``GET /api/analytics/teto`` — comparação indicativa com o teto municipal.
+
+    A base é ``valor_bruto``. A fonte não informa quais parcelas compõem o
+    teto; a classificação nunca é conclusão jurídica.
+    """
+
+    competencia: str
+    teto: TetoInfo
+    base_utilizada: Literal["valor_bruto"]
+    classificacao: TetoClassificacao
+    por_tipo: list[TetoPorTipo]
+    envelope: Envelope
+    avisos: list[str] = Field(default_factory=list)
+
+
+class PerfilVinculo(_Modelo):
+    """Vínculo observado (agrupamento por ``sigla_ua``), não consolidado."""
+
+    sigla_ua: str
+    primeira: str
+    ultima: str
+    competencias: int
+    tipos: list[str]
+
+
+class PerfilSerieItem(_Modelo):
+    """Um registro de pagamento do histórico da matrícula."""
+
+    competencia: str
+    tipo_folha: str
+    sigla_ua: str
+    valor_bruto: str
+    valor_liquido: str
+    registros_na_chave: int
+
+
+class PerfilResumo(_Modelo):
+    """Resumo do histórico selecionado da matrícula."""
+
+    registros: int
+    competencias_presentes: int
+    primeira: str
+    ultima: str
+    bruto_total: str
+    liquido_total: str
+    media_bruta: str
+    mediana_bruta: str | None
+    maximo_bruto: str
+
+
+class PerfilPosicao(_Modelo):
+    """Posição do maior registro da matrícula na última competência observada.
+
+    A posição é por **registro de pagamento** (valor bruto), não por pessoa.
+    Empates compartilham a mesma posição.
+    """
+
+    competencia: str
+    posicao: int
+    total: int
+    valor: str
+
+
+class PerfilResponse(_Modelo):
+    """``GET /api/analytics/perfil`` — porta detalhada, uso estritamente local."""
+
+    matricula: str
+    vinculos: list[PerfilVinculo]
+    serie: list[PerfilSerieItem]
+    resumo: PerfilResumo
+    posicao: PerfilPosicao
     envelope: Envelope
     avisos: list[str] = Field(default_factory=list)

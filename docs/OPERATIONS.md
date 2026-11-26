@@ -161,6 +161,16 @@ agregados (nunca nome, matrícula ou valor individual):
 | `/api/analytics/concentracao` | top 1/5/10%, Gini e curva de Lorenz (sobre registros) |
 | `/api/analytics/composicao` | por `TIPO_FOLHA`, com o conjunto a que pertence |
 | `/api/analytics/evolucao-tipo` | série por tipo de folha (até 5 tipos) |
+| `/api/analytics/supersalarios` | faixas configuráveis (20/30/40/50 mil), por tipo e recorrência |
+| `/api/analytics/anomalias` | IQR ou z-score, com limites, contagens e distribuição por tipo/faixa |
+| `/api/analytics/teto` | teto vigente, classificação indicativa e por tipo |
+| `/api/analytics/perfil` | **porta detalhada**: trajetória de uma matrícula (vínculos, série, posição) |
+| `/api/analytics/anomalias/registros` | **porta detalhada**: registros marcados como outlier |
+
+O módulo de teto usa a tabela versionada `teto_municipal@1` (subsídio do Prefeito por vigência,
+`docs/REFERENCIAS_EXTERNAS.md` §2). Em 2026 o valor é **presumido** (sem norma nova localizada) e a
+resposta sinaliza isso. A classificação é **indicativa**: a fonte não informa quais parcelas
+considera no teto.
 
 Todas as rotas analíticas devolvem `envelope` de proveniência (fontes,
 competências, `conjunto@versão`, `etl_run_id`, filtros, limitações) e `avisos`.

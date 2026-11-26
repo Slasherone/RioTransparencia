@@ -219,3 +219,22 @@ Por decisão do usuário, **não** se cria tarefa no Agendador de Tarefas nesta 
 manual, e a otimização para inspecionar apenas competências novas/alteradas fica registrada como
 melhoria pendente (`docs/OPERATIONS.md` §3). Motivo: a inspeção atual relê as 70 competências
 (~1,7 GB) a cada execução, o que seria desperdício em regime diário.
+
+## D055 — 2026-11-26 — Teto: tabela por vigência, base no valor bruto e classificação indicativa
+O módulo de teto usa `teto_municipal@1`: R$ 31.914,03 até 12/12/2023 (Lei 3.881/2004), R$ 33.828,87
+a partir de 13/12/2023, R$ 35.743,71 a partir de 02/2024 e R$ 37.658,61 a partir de 02/2025 — este
+último marcado `valor_presumido` nas competências de 2026, porque não foi localizada norma nova. A
+regra é o valor vigente no **último dia da competência**; meses com virada no meio são ambíguos pelo
+grão mensal e isso é declarado no envelope. A classificação usa o `valor_bruto` e três marcas
+**sobreponíveis**: `acima_do_teto` (bruto > teto), `com_desconto_excedente_teto` (`DESCONTOS
+EXCEDENTE DE TETO` > 0, sinal da própria fonte) e `dentro`. Como a fonte não informa quais parcelas
+considera no teto, o resultado é **indicativo**, nunca conclusão jurídica. Em 202610 (`folha_mensal`):
+759 acima do teto e 344 com desconto excedente.
+
+## D056 — 2026-11-26 — Anomalias: IQR e z-score sobre registros, com limites explícitos
+Métodos implementados como funções puras e espelhados no SQL (quantil por interpolação linear,
+desvio populacional): IQR com limiar padrão 1,5 e z-score com 3, ambos configuráveis. As duas caudas
+são contadas e o limite exato não é marcado. A unidade é **registro de pagamento**: múltiplos
+vínculos e multiplicidade de chave não são consolidados, e o resultado é diagnóstico — outlier não
+prova irregularidade. As rotas agregadas devolvem contagens, taxas e distribuições; a listagem
+individual é porta detalhada (D023) e não alimenta o Copilot nem exportações agregadas.

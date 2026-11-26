@@ -27,7 +27,9 @@ requisição — fechar derrubaria a sessão cacheada usada pelas demais rotas.
 
 from __future__ import annotations
 
+import functools
 import json
+import logging
 import re
 import threading
 import time
@@ -36,8 +38,21 @@ from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any, TypeVar
 
-from riotransparencia.api.errors import ParametroInvalido, RecursoNaoEncontrado
+import duckdb
+
+from riotransparencia.analytics.teto import teto_para
+from riotransparencia.api.errors import (
+    ParametroInvalido,
+    RecursoNaoEncontrado,
+    ServicoIndisponivel,
+)
 from riotransparencia.api.schemas import (
+    AnomaliaFaixaValor,
+    AnomaliaPorTipo,
+    AnomaliaReferencia,
+    AnomaliaRegistroItem,
+    AnomaliasRegistrosResponse,
+    AnomaliasResponse,
     ComposicaoResponse,
     ComposicaoTipo,
     ConcentracaoResponse,
@@ -49,21 +64,58 @@ from riotransparencia.api.schemas import (
     FaixaDistribuicao,
     LorenzPonto,
     PercentisDistribuicao,
+    PerfilPosicao,
+    PerfilResponse,
+    PerfilResumo,
+    PerfilSerieItem,
+    PerfilVinculo,
     RankingItem,
     RankingResponse,
+    Recorrencia,
+    RecorrenciaFaixa,
     ResumoResponse,
     SeriePonto,
     SerieResponse,
+    SupersalarioFaixa,
+    SupersalariosResponse,
+    SupersalarioTipo,
+    TetoClassificacao,
+    TetoInfo,
+    TetoPorTipo,
+    TetoResponse,
 )
 from riotransparencia.core.config import Settings
-from riotransparencia.etl.views import AnalyticsSession, open_session
+from riotransparencia.etl.views import AnalyticsSession, open_session, reset_sessions
 
 T = TypeVar("T")
+
+logger = logging.getLogger(__name__)
 
 CACHE_TTL_SECONDS = 30.0
 CONJUNTO_PADRAO = "folha_mensal"
 FAIXAS_PADRAO = "0-5000,5000-10000,10000-20000,20000-50000,50000+"
 MAX_FAIXAS = 20
+
+#: Faixas absolutas padrão de supersalários (piso inclusivo, em reais).
+FAIXAS_SUPERSALARIO_PADRAO: tuple[Decimal, ...] = (
+    Decimal(20000),
+    Decimal(30000),
+    Decimal(40000),
+    Decimal(50000),
+)
+MAX_LIMITES_SUPERSALARIO = 10
+#: Faixas analíticas fixas do histograma de anomalias; não são o critério.
+FAIXAS_ANOMALIA_VALOR: tuple[tuple[str, Decimal, Decimal | None], ...] = (
+    ("0-10000", Decimal(0), Decimal(10000)),
+    ("10000-20000", Decimal(10000), Decimal(20000)),
+    ("20000-30000", Decimal(20000), Decimal(30000)),
+    ("30000-40000", Decimal(30000), Decimal(40000)),
+    ("40000-50000", Decimal(40000), Decimal(50000)),
+    ("50000+", Decimal(50000), None),
+)
+#: Limiar padrão de cada método (o usuário pode sobrescrever).
+LIMIAR_PADRAO: dict[str, Decimal] = {"iqr": Decimal("1.5"), "zscore": Decimal(3)}
+MAX_LIMIAR = Decimal(10)
 
 #: Métricas permitidas na série. A expressão SQL é fixa por chave: o nome da
 #: métrica nunca é interpolado no SQL.
@@ -89,6 +141,8 @@ _RE_COMPETENCIA = re.compile(r"^\d{6}$")
 _RE_FAIXA_FECHADA = re.compile(r"^(\d+(?:\.\d+)?)-(\d+(?:\.\d+)?)$")
 _RE_FAIXA_ABERTA = re.compile(r"^(\d+(?:\.\d+)?)\+$")
 _RE_CONJUNTO = re.compile(r"^([a-z0-9_]+)(?:@([0-9]+))?$")
+_RE_LIMITE = re.compile(r"^\d+(?:\.\d+)?$")
+_RE_MATRICULA = re.compile(r"^[0-9A-Za-z._-]{1,32}$")
 
 
 class _TTLCache:
@@ -138,6 +192,20 @@ def _agora() -> str:
     return datetime.now(UTC).isoformat()
 
 
+def _resiliente(func: Callable[..., Any]) -> Callable[..., Any]:
+    """Reabre a sessão DuckDB e repete a operação uma única vez após falha.
+
+    A operação inteira (validação + consulta + cache) é idempotente e só lê.
+    Erros de domínio (404/422) não são capturados; apenas falhas do DuckDB.
+    """
+
+    @functools.wraps(func)
+    def wrapper(self, *args: Any, **kwargs: Any) -> Any:
+        return self._executar_com_retry(lambda: func(self, *args, **kwargs))
+
+    return wrapper
+
+
 class AnalyticsService:
     """Fachada de leitura analítica; um serviço por aplicação."""
 
@@ -150,12 +218,52 @@ class AnalyticsService:
     # ------------------------------------------------------------- infraestrutura
     @property
     def session(self) -> AnalyticsSession:
-        """Sessão DuckDB preguiçosa: criar a app não abre o banco analítico."""
-        if self._session is None:
+        """Sessão DuckDB preguiçosa: criar a app não abre o banco analítico.
+
+        Se a sessão cacheada foi fechada externamente (``reset_sessions``,
+        script, falha), devolve/se abre uma nova em vez de reutilizar a morta.
+        """
+        if self._session is None or self._session.closed:
             with self._session_lock:
-                if self._session is None:
+                if self._session is None or self._session.closed:
                     self._session = open_session(self._settings)
         return self._session
+
+    def _reabrir_sessao(self) -> None:
+        """Fecha a sessão cacheada (se houver) e descarta a referência local."""
+        reset_sessions()
+        with self._session_lock:
+            self._session = None
+
+    def _executar_com_retry(self, operacao: Callable[[], T]) -> T:
+        """Executa ``operacao``; em falha do DuckDB, reabre e repete uma vez.
+
+        Depois da segunda falha, converte em ``ServicoIndisponivel`` (503) —
+        nunca deixa o stack trace cru chegar à resposta HTTP.
+        """
+        try:
+            return operacao()
+        except duckdb.Error as exc:
+            logger.warning(
+                "Sessão analítica DuckDB falhou (%s); reabrindo e repetindo uma vez.",
+                type(exc).__name__,
+            )
+            try:
+                self._reabrir_sessao()
+                return operacao()
+            except duckdb.Error as exc2:
+                logger.error(
+                    "Sessão analítica continua indisponível após reabertura (%s).",
+                    type(exc2).__name__,
+                )
+                raise ServicoIndisponivel(
+                    "O serviço analítico está temporariamente indisponível; "
+                    "a consulta não pôde ser concluída após reabrir a sessão DuckDB.",
+                    avisos=[
+                        "sessao_analitica_indisponivel",
+                        "reabertura_apos_falha_duckdb",
+                    ],
+                ) from exc2
 
     def _competencias_existentes(self) -> set[str]:
         def carregar() -> set[str]:
@@ -163,6 +271,19 @@ class AnalyticsService:
             return {_competencia_str(linha[0]) for linha in linhas}
 
         return self._cache.get_or_set(("meta", "competencias"), carregar)
+
+    def _competencias_do_conjunto(self, conjunto_id: str, conjunto_versao: int) -> list[str]:
+        def carregar() -> list[str]:
+            linhas = self.session.query(
+                "SELECT DISTINCT competencia FROM v_folha_conjunto "
+                "WHERE conjunto_id = ? AND conjunto_versao = ? ORDER BY competencia",
+                [conjunto_id, conjunto_versao],
+            )
+            return [_competencia_str(linha[0]) for linha in linhas]
+
+        return self._cache.get_or_set(
+            ("meta", "competencias-conjunto", conjunto_id, conjunto_versao), carregar
+        )
 
     def _conjuntos(self) -> dict[str, dict[str, Any]]:
         def carregar() -> dict[str, dict[str, Any]]:
@@ -231,14 +352,25 @@ class AnalyticsService:
     def _etl_run_ids(self, competencias: list[str]) -> list[str]:
         if not competencias:
             return []
-        valores = [int(c) for c in competencias]
-        marcadores = ", ".join("?" for _ in valores)
-        linhas = self.session.query(
-            f"SELECT DISTINCT etl_run_id FROM v_pagamento "
-            f"WHERE competencia IN ({marcadores}) ORDER BY etl_run_id",
-            valores,
-        )
-        return [str(linha[0]) for linha in linhas if linha[0] is not None]
+
+        def carregar() -> list[str]:
+            # O ponteiro `_meta/competencia` é a fonte de verdade do build
+            # publicado (D014) e é minúsculo: consultá-lo evita varrer o fato
+            # inteiro só para montar o envelope.
+            ponteiro = self._settings.parquet_meta_dir / "competencia" / "data.parquet"
+            if not ponteiro.exists():
+                return []
+            valores = [int(c) for c in competencias]
+            marcadores = ", ".join("?" for _ in valores)
+            linhas = self.session.query(
+                f"SELECT DISTINCT etl_run_id FROM read_parquet(?) "
+                f"WHERE competencia IN ({marcadores}) ORDER BY etl_run_id",
+                [ponteiro.as_posix(), *valores],
+            )
+            return [str(linha[0]) for linha in linhas if linha[0] is not None]
+
+        chave = ("etl_run_ids", tuple(sorted(competencias)))
+        return self._cache.get_or_set(chave, carregar)
 
     def _envelope(
         self,
@@ -259,6 +391,7 @@ class AnalyticsService:
         )
 
     # --------------------------------------------------------------- 1) resumo
+    @_resiliente
     def resumo(self, competencia: str, conjunto: str | None) -> ResumoResponse:
         """Agregados de uma competência no conjunto declarado (rota agregada)."""
         competencia = self._validar_competencia(competencia)
@@ -341,6 +474,7 @@ class AnalyticsService:
         )
 
     # ---------------------------------------------------------------- 2) série
+    @_resiliente
     def serie(self, conjunto: str | None, metrica: str, de: str, ate: str) -> SerieResponse:
         """Série por competência para uma métrica e um conjunto."""
         if metrica not in METRICAS_SERIE:
@@ -397,6 +531,7 @@ class AnalyticsService:
         return SerieResponse(metrica=metrica, pontos=pontos, envelope=envelope, avisos=avisos)
 
     # ---------------------------------------------------------- 3) distribuição
+    @_resiliente
     def distribuicao(
         self, competencia: str, conjunto: str | None, faixas: str | None
     ) -> DistribuicaoResponse:
@@ -532,6 +667,7 @@ class AnalyticsService:
         )
 
     # -------------------------------------------------------------- 4) ranking
+    @_resiliente
     def ranking(
         self, competencia: str, conjunto: str | None, limite: int, ordem: str
     ) -> RankingResponse:
@@ -611,6 +747,7 @@ class AnalyticsService:
         return RankingResponse(itens=itens, envelope=envelope, avisos=[])
 
     # -------------------------------------------------------- 5) concentração
+    @_resiliente
     def concentracao(self, competencia: str, conjunto: str | None) -> ConcentracaoResponse:
         """Participação populacional, maiores registros, Gini e Lorenz (grão: registro)."""
         competencia = self._validar_competencia(competencia)
@@ -778,6 +915,7 @@ class AnalyticsService:
         )
 
     # ---------------------------------------------------------- 6) composição
+    @_resiliente
     def composicao(self, competencia: str) -> ComposicaoResponse:
         """Todos os tipos de folha da competência, cada um com seu conjunto."""
         competencia = self._validar_competencia(competencia)
@@ -852,6 +990,7 @@ class AnalyticsService:
         return ComposicaoResponse(tipos=tipos, envelope=envelope, avisos=avisos)
 
     # ----------------------------------------------------- 7) evolução por tipo
+    @_resiliente
     def evolucao_tipo(self, de: str, ate: str, tipos: str, metrica: str) -> EvolucaoTipoResponse:
         """Série de até cinco tipos de folha no período."""
         de, ate = self._validar_periodo(de, ate)
@@ -922,11 +1061,1098 @@ class AnalyticsService:
         )
         return EvolucaoTipoResponse(series=series, envelope=envelope, avisos=avisos)
 
+    # ------------------------------------------------- 8) supersalários (agregada)
+    @_resiliente
+    def supersalarios(
+        self, competencia: str, conjunto: str | None, faixas: str | None
+    ) -> SupersalariosResponse:
+        """Faixas absolutas de valor bruto e recorrência na série do conjunto."""
+        competencia = self._validar_competencia(competencia)
+        conjunto_id, conjunto_versao = self._resolver_conjunto(conjunto)
+        limites = self._parse_limites_supersalario(faixas)
+        chave = ("supersalarios", competencia, conjunto_id, conjunto_versao, tuple(limites))
+        return self._cache.get_or_set(
+            chave,
+            lambda: self._calcular_supersalarios(
+                competencia, conjunto_id, conjunto_versao, limites
+            ),
+        )
+
+    def _parse_limites_supersalario(self, faixas: str | None) -> list[Decimal]:
+        texto = (faixas or ",".join(str(int(v)) for v in FAIXAS_SUPERSALARIO_PADRAO)).strip()
+        tokens = [token.strip() for token in texto.split(",")]
+        if not texto or any(not token for token in tokens):
+            raise ParametroInvalido(
+                "faixas deve ser uma lista de valores absolutos separada por vírgulas.",
+                campo="faixas",
+            )
+        if len(tokens) > MAX_LIMITES_SUPERSALARIO:
+            raise ParametroInvalido(
+                f"no máximo {MAX_LIMITES_SUPERSALARIO} limites por consulta.", campo="faixas"
+            )
+        limites: list[Decimal] = []
+        for token in tokens:
+            if _RE_LIMITE.match(token) is None:
+                raise ParametroInvalido(
+                    f"limite inválido: {token!r}. Use um valor absoluto como 20000 ou 20000.50.",
+                    campo="faixas",
+                )
+            valor = Decimal(token)
+            if valor <= 0 or valor > Decimal(1000000000):
+                raise ParametroInvalido(
+                    f"limite fora do intervalo permitido: {token!r}.", campo="faixas"
+                )
+            if valor not in limites:
+                limites.append(valor)
+        return sorted(limites)
+
+    def _calcular_supersalarios(
+        self,
+        competencia: str,
+        conjunto_id: str,
+        conjunto_versao: int,
+        limites: list[Decimal],
+    ) -> SupersalariosResponse:
+        faixa_select: list[str] = []
+        faixa_params: list[Any] = []
+        for indice, limite in enumerate(limites):
+            faixa_select.append(
+                f"count(*) FILTER (WHERE valor_bruto >= ?) AS f{indice}_registros"
+            )
+            faixa_select.append(
+                f"count(DISTINCT matricula) FILTER (WHERE valor_bruto >= ?) "
+                f"AS f{indice}_matriculas"
+            )
+            faixa_select.append(
+                f"COALESCE(sum(valor_bruto) FILTER (WHERE valor_bruto >= ?), 0) "
+                f"AS f{indice}_soma"
+            )
+            faixa_params.extend([limite, limite, limite])
+
+        sql = f"""
+            WITH base AS (
+                SELECT matricula, tipo_folha, valor_bruto
+                  FROM v_folha_conjunto
+                 WHERE conjunto_id = ? AND conjunto_versao = ? AND competencia = ?
+            ),
+            tot AS (
+                SELECT count(*) AS n, COALESCE(sum(valor_bruto), 0) AS soma_total
+                  FROM base
+            ),
+            faixas AS (
+                SELECT {", ".join(faixa_select)} FROM base
+            ),
+            tipos AS (
+                SELECT tipo_folha,
+                       count(*) AS registros,
+                       count(DISTINCT matricula) AS matriculas_distintas,
+                       COALESCE(sum(valor_bruto), 0) AS soma_bruto
+                  FROM base
+                 WHERE valor_bruto >= ?
+                 GROUP BY tipo_folha
+            ),
+            recorrencia AS (
+                SELECT vezes, count(*) AS matriculas
+                  FROM (
+                        SELECT matricula, count(DISTINCT competencia) AS vezes
+                          FROM v_folha_conjunto
+                         WHERE conjunto_id = ? AND conjunto_versao = ?
+                           AND valor_bruto >= ?
+                         GROUP BY matricula
+                  )
+                 GROUP BY vezes
+            )
+            SELECT t.n, t.soma_total,
+                   f.*,
+                   (
+                       SELECT COALESCE(
+                           list(struct_pack(
+                               tipo_folha := tipo_folha,
+                               registros := registros,
+                               matriculas_distintas := matriculas_distintas,
+                               soma_bruto := soma_bruto
+                           ) ORDER BY soma_bruto DESC, tipo_folha),
+                           []
+                       )
+                         FROM tipos
+                   ) AS por_tipo,
+                   (
+                       SELECT COALESCE(
+                           list(struct_pack(vezes := vezes, matriculas := matriculas)
+                                ORDER BY vezes),
+                           []
+                       )
+                         FROM recorrencia
+                   ) AS distribuicao,
+                   (SELECT max(vezes) FROM recorrencia) AS maximo,
+                   (SELECT COALESCE(sum(matriculas), 0) FROM recorrencia) AS total_matriculas
+              FROM tot AS t CROSS JOIN faixas AS f
+        """
+        parametros = [
+            conjunto_id,
+            conjunto_versao,
+            int(competencia),
+            *faixa_params,
+            limites[0],
+            conjunto_id,
+            conjunto_versao,
+            limites[0],
+        ]
+        linha = self.session.query(sql, parametros)[0]
+        total = int(linha[0])
+        soma_total = linha[1]
+
+        faixas_saida: list[SupersalarioFaixa] = []
+        for indice, limite in enumerate(limites):
+            registros = int(linha[2 + indice * 3])
+            matriculas = int(linha[3 + indice * 3])
+            soma = linha[4 + indice * 3]
+            limite_texto = _money(limite) or "0"
+            faixas_saida.append(
+                SupersalarioFaixa(
+                    limite=limite_texto,
+                    rotulo=f"a_partir_de_{limite_texto}",
+                    registros=registros,
+                    matriculas_distintas=matriculas,
+                    soma_bruto=_money(soma) or "0",
+                    participacao_registros=_pct(registros, total),
+                    participacao_soma=_pct(soma, soma_total),
+                )
+            )
+
+        indice_tipos = 2 + len(limites) * 3
+        por_tipo = [
+            SupersalarioTipo(
+                tipo_folha=str(item["tipo_folha"]),
+                registros=int(item["registros"]),
+                matriculas_distintas=int(item["matriculas_distintas"]),
+                soma_bruto=_money(item["soma_bruto"]) or "0",
+            )
+            for item in (linha[indice_tipos] or [])
+        ]
+        distribuicao = [
+            RecorrenciaFaixa(vezes=int(item["vezes"]), matriculas=int(item["matriculas"]))
+            for item in (linha[indice_tipos + 1] or [])
+        ]
+        maximo = int(linha[indice_tipos + 2]) if linha[indice_tipos + 2] is not None else 0
+        total_matriculas = int(linha[indice_tipos + 3] or 0)
+        faixa_base = _money(limites[0]) or "0"
+
+        avisos: list[str] = []
+        if total == 0:
+            avisos.append(f"conjunto_sem_registros:{conjunto_id}@{conjunto_versao}")
+        elif not distribuicao:
+            avisos.append(f"sem_recorrencia_acima_da_faixa_base:{faixa_base}")
+
+        competencias = self._competencias_do_conjunto(conjunto_id, conjunto_versao)
+        envelope = self._envelope(
+            competencias,
+            (conjunto_id, conjunto_versao),
+            {
+                "competencia": competencia,
+                "conjunto": conjunto_id,
+                "conjunto_versao": conjunto_versao,
+                "faixas": [str(limite) for limite in limites],
+                "faixa_base": faixa_base,
+                "por_tipo_base": faixa_base,
+                "comparacao": "valor_bruto_maior_ou_igual",
+            },
+            [
+                (
+                    "faixas são filtros analíticos (piso inclusivo, valor_bruto >= limite), "
+                    "não limites jurídicos (prompt mestre §9.3)."
+                ),
+                (
+                    "por_tipo usa a menor faixa (faixa_base) como recorte; as demais faixas "
+                    "são cumulativas e não devem ser somadas entre si."
+                ),
+                (
+                    "registros são linhas de pagamento, não pessoas; matrícula distinta não "
+                    "identifica pessoa e múltiplos vínculos não são consolidados (D025)."
+                ),
+                (
+                    "multiplicidade de chave de negócio e duplicidades exatas são "
+                    "preservadas; valores repetidos podem inflar contagens (D027)."
+                ),
+                (
+                    "a recorrência percorre toda a série do conjunto e conta competências "
+                    "distintas por matrícula; a distribuição inclui apenas matrículas acima "
+                    "da faixa base em ao menos uma competência."
+                ),
+                "remuneração elevada não é irregularidade (AGENTS.md §4).",
+            ],
+        )
+        return SupersalariosResponse(
+            competencia=competencia,
+            faixas=faixas_saida,
+            por_tipo=por_tipo,
+            recorrencia=Recorrencia(
+                faixa_base=faixa_base,
+                distribuicao=distribuicao,
+                maximo=maximo,
+                matriculas_acima_alguma_vez=total_matriculas,
+            ),
+            envelope=envelope,
+            avisos=avisos,
+        )
+
+    # ----------------------------------------------------- 9) anomalias (agregada)
+    @_resiliente
+    def anomalias(
+        self, competencia: str, conjunto: str | None, metodo: str, limiar: float | None
+    ) -> AnomaliasResponse:
+        """Outliers de valor bruto por IQR ou z-score, com referência explícita."""
+        competencia = self._validar_competencia(competencia)
+        conjunto_id, conjunto_versao = self._resolver_conjunto(conjunto)
+        if metodo not in LIMIAR_PADRAO:
+            raise ParametroInvalido(f"método desconhecido: {metodo!r}.", campo="metodo")
+        corte = self._parse_limiar(metodo, limiar)
+        chave = ("anomalias", competencia, conjunto_id, conjunto_versao, metodo, corte)
+        return self._cache.get_or_set(
+            chave,
+            lambda: self._calcular_anomalias(
+                competencia, conjunto_id, conjunto_versao, metodo, corte
+            ),
+        )
+
+    def _parse_limiar(self, metodo: str, limiar: float | None) -> Decimal:
+        if limiar is None:
+            return LIMIAR_PADRAO[metodo]
+        try:
+            corte = Decimal(str(limiar))
+        except (ArithmeticError, ValueError) as exc:  # pragma: no cover - defensivo
+            raise ParametroInvalido("limiar inválido.", campo="limiar") from exc
+        if not corte.is_finite() or corte <= 0 or corte > MAX_LIMIAR:
+            raise ParametroInvalido(
+                f"limiar deve estar entre 0 (exclusivo) e {MAX_LIMIAR}.", campo="limiar"
+            )
+        return corte
+
+    @staticmethod
+    def _faixas_anomalia_sql() -> tuple[list[str], list[Any]]:
+        condicoes: list[str] = []
+        parametros: list[Any] = []
+        for indice, (_rotulo, minimo, maximo) in enumerate(FAIXAS_ANOMALIA_VALOR):
+            if maximo is None:
+                condicoes.append(
+                    f"count(*) FILTER (WHERE valor_bruto >= ?) AS r{indice}"
+                )
+                condicoes.append(
+                    "count(*) FILTER (WHERE (abaixo OR acima) AND valor_bruto >= ?) "
+                    f"AS o{indice}"
+                )
+                parametros.extend([minimo, minimo])
+            else:
+                condicoes.append(
+                    "count(*) FILTER (WHERE valor_bruto >= ? AND valor_bruto < ?) "
+                    f"AS r{indice}"
+                )
+                condicoes.append(
+                    "count(*) FILTER (WHERE (abaixo OR acima) "
+                    "AND valor_bruto >= ? AND valor_bruto < ?) "
+                    f"AS o{indice}"
+                )
+                parametros.extend([minimo, maximo, minimo, maximo])
+        return condicoes, parametros
+
+    def _calcular_anomalias(
+        self,
+        competencia: str,
+        conjunto_id: str,
+        conjunto_versao: int,
+        metodo: str,
+        limiar: Decimal,
+    ) -> AnomaliasResponse:
+        if metodo == "iqr":
+            limites_sql = (
+                "q1 - ? * (q3 - q1) AS limite_inferior, "
+                "q3 + ? * (q3 - q1) AS limite_superior"
+            )
+            parametros_limiar: list[Any] = [limiar, limiar]
+        else:
+            limites_sql = (
+                "media - ? * desvio AS limite_inferior, "
+                "media + ? * desvio AS limite_superior"
+            )
+            parametros_limiar = [limiar, limiar]
+
+        condicoes, parametros_faixas = self._faixas_anomalia_sql()
+        sql = f"""
+            WITH base AS (
+                SELECT valor_bruto, tipo_folha
+                  FROM v_folha_conjunto
+                 WHERE conjunto_id = ? AND conjunto_versao = ? AND competencia = ?
+            ),
+            stats AS (
+                SELECT count(*) AS n,
+                       quantile_cont(valor_bruto, 0.25) AS q1,
+                       quantile_cont(valor_bruto, 0.75) AS q3,
+                       avg(valor_bruto) AS media,
+                       stddev_pop(valor_bruto) AS desvio
+                  FROM base
+            ),
+            lim AS (
+                SELECT n, q1, q3, media, desvio,
+                       {limites_sql}
+                  FROM stats
+            ),
+            marcado AS (
+                SELECT b.valor_bruto, b.tipo_folha,
+                       l.n, l.q1, l.q3, l.media, l.desvio,
+                       l.limite_inferior, l.limite_superior,
+                       (b.valor_bruto < l.limite_inferior) AS abaixo,
+                       (b.valor_bruto > l.limite_superior) AS acima
+                  FROM lim AS l LEFT JOIN base AS b ON TRUE
+            ),
+            tipos AS (
+                SELECT tipo_folha,
+                       count(*) AS registros,
+                       count(*) FILTER (WHERE abaixo OR acima) AS outliers
+                  FROM marcado
+                 WHERE tipo_folha IS NOT NULL
+                 GROUP BY tipo_folha
+            ),
+            faixas AS (
+                SELECT {", ".join(condicoes)} FROM marcado
+            )
+            SELECT m.n, m.q1, m.q3, m.media, m.desvio,
+                   m.limite_inferior, m.limite_superior,
+                   count(m.valor_bruto) AS total,
+                   count(*) FILTER (WHERE m.abaixo) AS abaixo,
+                   count(*) FILTER (WHERE m.acima) AS acima,
+                   (
+                       SELECT COALESCE(
+                           list(struct_pack(
+                               tipo_folha := tipo_folha,
+                               registros := registros,
+                               outliers := outliers
+                           ) ORDER BY registros DESC, tipo_folha),
+                           []
+                       )
+                         FROM tipos
+                   ) AS por_tipo,
+                   {", ".join(
+                       f"f.r{indice}, f.o{indice}"
+                       for indice in range(len(FAIXAS_ANOMALIA_VALOR))
+                   )}
+              FROM marcado AS m CROSS JOIN faixas AS f
+             GROUP BY m.n, m.q1, m.q3, m.media, m.desvio,
+                      m.limite_inferior, m.limite_superior,
+                      {", ".join(
+                          f"f.r{indice}, f.o{indice}"
+                          for indice in range(len(FAIXAS_ANOMALIA_VALOR))
+                      )}
+        """
+        parametros = [
+            conjunto_id,
+            conjunto_versao,
+            int(competencia),
+            *parametros_limiar,
+            *parametros_faixas,
+        ]
+        linha = self.session.query(sql, parametros)[0]
+        n = int(linha[0])
+        q1, q3, media, desvio = linha[1], linha[2], linha[3], linha[4]
+        limite_inferior, limite_superior = linha[5], linha[6]
+        total = int(linha[7])
+        abaixo = int(linha[8])
+        acima = int(linha[9])
+        outliers = abaixo + acima
+        indice_tipos = 10
+
+        referencia = AnomaliaReferencia(
+            n=n,
+            limite_inferior=_money(limite_inferior),
+            limite_superior=_money(limite_superior),
+            q1=_money(q1) if metodo == "iqr" else None,
+            q3=_money(q3) if metodo == "iqr" else None,
+            iqr=(
+                _money(Decimal(str(q3)) - Decimal(str(q1)))
+                if metodo == "iqr" and q1 is not None and q3 is not None
+                else None
+            ),
+            media=_money(media) if metodo == "zscore" else None,
+            desvio_padrao=_money(desvio) if metodo == "zscore" else None,
+        )
+        por_tipo = [
+            AnomaliaPorTipo(
+                tipo_folha=str(item["tipo_folha"]),
+                registros=int(item["registros"]),
+                outliers=int(item["outliers"]),
+            )
+            for item in (linha[indice_tipos] or [])
+        ]
+        faixas_valor: list[AnomaliaFaixaValor] = []
+        for indice, (rotulo, _minimo, _maximo) in enumerate(FAIXAS_ANOMALIA_VALOR):
+            faixas_valor.append(
+                AnomaliaFaixaValor(
+                    rotulo=rotulo,
+                    registros=int(linha[indice_tipos + 1 + indice * 2]),
+                    outliers=int(linha[indice_tipos + 2 + indice * 2]),
+                )
+            )
+
+        avisos: list[str] = []
+        if total == 0:
+            avisos.append(f"conjunto_sem_registros:{conjunto_id}@{conjunto_versao}")
+        elif metodo == "zscore" and desvio is not None and Decimal(str(desvio)) == 0:
+            avisos.append("desvio_padrao_zero_sem_outliers")
+        elif outliers == 0:
+            avisos.append(f"sem_outliers_no_metodo:{metodo}")
+
+        envelope = self._envelope(
+            [competencia],
+            (conjunto_id, conjunto_versao),
+            {
+                "competencia": competencia,
+                "conjunto": conjunto_id,
+                "conjunto_versao": conjunto_versao,
+                "metodo": metodo,
+                "limiar": float(limiar),
+                "faixas_valor": [rotulo for rotulo, _min, _max in FAIXAS_ANOMALIA_VALOR],
+            },
+            [
+                "outlier estatístico não é irregularidade nem conclusão (AGENTS.md §4).",
+                (
+                    "a unidade é registro de pagamento, não pessoa; múltiplos vínculos e "
+                    "duplicidades preservadas podem inflar contagens (D025/D027)."
+                ),
+                (
+                    "IQR usa quartis por interpolação linear com k configurável; z-score "
+                    "usa média e desvio-padrão populacional; ambos sobre valor_bruto da "
+                    "competência e do conjunto declarado."
+                ),
+                (
+                    "as duas caudas são contadas: valores muito baixos também podem ser "
+                    "sinalizados; confira outliers_inferiores e outliers_superiores."
+                ),
+                "faixas_valor são faixas analíticas fixas, não o critério de outlier.",
+            ],
+        )
+        return AnomaliasResponse(
+            metodo=metodo,  # type: ignore[arg-type]
+            limiar=float(limiar),
+            referencia=referencia,
+            total_registros=total,
+            outliers=outliers,
+            outliers_inferiores=abaixo,
+            outliers_superiores=acima,
+            taxa=_pct(outliers, total),
+            por_tipo=por_tipo,
+            faixas_valor=faixas_valor,
+            envelope=envelope,
+            avisos=avisos,
+        )
+
+    # -------------------------------------------- 10) anomalias detalhadas (D023)
+    @_resiliente
+    def anomalias_registros(
+        self,
+        competencia: str,
+        conjunto: str | None,
+        metodo: str,
+        limiar: float | None,
+        limite: int,
+    ) -> AnomaliasRegistrosResponse:
+        """Registros marcados por IQR/z-score — **porta detalhada** (D023)."""
+        competencia = self._validar_competencia(competencia)
+        conjunto_id, conjunto_versao = self._resolver_conjunto(conjunto)
+        if metodo not in LIMIAR_PADRAO:
+            raise ParametroInvalido(f"método desconhecido: {metodo!r}.", campo="metodo")
+        if not 1 <= limite <= 500:
+            raise ParametroInvalido("limite deve estar entre 1 e 500.", campo="limite")
+        corte = self._parse_limiar(metodo, limiar)
+        chave = (
+            "anomalias-registros",
+            competencia,
+            conjunto_id,
+            conjunto_versao,
+            metodo,
+            corte,
+            limite,
+        )
+        return self._cache.get_or_set(
+            chave,
+            lambda: self._calcular_anomalias_registros(
+                competencia, conjunto_id, conjunto_versao, metodo, corte, limite
+            ),
+        )
+
+    def _calcular_anomalias_registros(
+        self,
+        competencia: str,
+        conjunto_id: str,
+        conjunto_versao: int,
+        metodo: str,
+        limiar: Decimal,
+        limite: int,
+    ) -> AnomaliasRegistrosResponse:
+        if metodo == "iqr":
+            limites_sql = (
+                "q1 - ? * (q3 - q1) AS limite_inferior, "
+                "q3 + ? * (q3 - q1) AS limite_superior"
+            )
+        else:
+            limites_sql = (
+                "media - ? * desvio AS limite_inferior, "
+                "media + ? * desvio AS limite_superior"
+            )
+        sql = f"""
+            WITH base AS (
+                SELECT nome, matricula, sigla_ua, tipo_folha, valor_bruto,
+                       registros_na_chave, source_line
+                  FROM v_folha_conjunto
+                 WHERE conjunto_id = ? AND conjunto_versao = ? AND competencia = ?
+            ),
+            stats AS (
+                SELECT quantile_cont(valor_bruto, 0.25) AS q1,
+                       quantile_cont(valor_bruto, 0.75) AS q3,
+                       avg(valor_bruto) AS media,
+                       stddev_pop(valor_bruto) AS desvio
+                  FROM base
+            ),
+            lim AS (
+                SELECT {limites_sql} FROM stats
+            ),
+            marcado AS (
+                SELECT b.nome, b.matricula, b.sigla_ua, b.tipo_folha, b.valor_bruto,
+                       b.registros_na_chave, b.source_line,
+                       l.limite_inferior, l.limite_superior,
+                       (b.valor_bruto < l.limite_inferior) AS abaixo,
+                       (b.valor_bruto > l.limite_superior) AS acima
+                  FROM base AS b CROSS JOIN lim AS l
+                 WHERE b.valor_bruto < l.limite_inferior
+                    OR b.valor_bruto > l.limite_superior
+            )
+            SELECT nome, matricula, sigla_ua, tipo_folha, valor_bruto,
+                   registros_na_chave,
+                   CASE WHEN acima THEN ? ELSE ? END AS criterio,
+                   CASE WHEN acima THEN limite_superior ELSE limite_inferior END
+                       AS limite_aplicado,
+                   CASE WHEN acima THEN valor_bruto - limite_superior
+                        ELSE limite_inferior - valor_bruto END AS desvio,
+                   count(*) OVER () AS total_outliers
+              FROM marcado
+             ORDER BY desvio DESC, valor_bruto DESC, source_line
+             LIMIT ?
+        """
+        parametros = [
+            conjunto_id,
+            conjunto_versao,
+            int(competencia),
+            limiar,
+            limiar,
+            f"{metodo}_acima",
+            f"{metodo}_abaixo",
+            limite,
+        ]
+        linhas = self.session.query(sql, parametros)
+        total_outliers = int(linhas[0][9]) if linhas else 0
+        itens = [
+            AnomaliaRegistroItem(
+                posicao=posicao,
+                nome=str(linha[0]),
+                matricula=str(linha[1]),
+                sigla_ua=str(linha[2]),
+                tipo_folha=str(linha[3]),
+                valor_bruto=_money(linha[4]) or "0",
+                registros_na_chave=int(linha[5]),
+                criterio=str(linha[6]),  # type: ignore[arg-type]
+                limite_aplicado=_money(linha[7]) or "0",
+                desvio=_money(linha[8]) or "0",
+            )
+            for posicao, linha in enumerate(linhas, start=1)
+        ]
+
+        avisos: list[str] = []
+        if total_outliers == 0:
+            avisos.append(f"sem_outliers_no_metodo:{metodo}")
+
+        envelope = self._envelope(
+            [competencia],
+            (conjunto_id, conjunto_versao),
+            {
+                "competencia": competencia,
+                "conjunto": conjunto_id,
+                "conjunto_versao": conjunto_versao,
+                "metodo": metodo,
+                "limiar": float(limiar),
+                "limite": limite,
+            },
+            [
+                (
+                    "PORTA DETALHADA (D023): expõe nome, matrícula e valores individuais. "
+                    "Uso apenas local; não deve ser consumida pelo Rio Copilot nem por "
+                    "exportações agregadas."
+                ),
+                (
+                    "um item é um registro de pagamento; a mesma matrícula pode aparecer "
+                    "em mais de uma posição (multiplicidade de chave preservada, D027)."
+                ),
+                (
+                    "posição é a ordem por distância além do limite e valor bruto entre os "
+                    "outliers; não é ranking de pessoas."
+                ),
+                "outlier estatístico não é irregularidade (AGENTS.md §4).",
+                (
+                    "as duas caudas são consideradas; 'criterio' informa se o limite "
+                    "aplicado é o superior (acima) ou o inferior (abaixo)."
+                ),
+            ],
+        )
+        return AnomaliasRegistrosResponse(
+            metodo=metodo,  # type: ignore[arg-type]
+            limiar=float(limiar),
+            total_outliers=total_outliers,
+            retornados=len(itens),
+            itens=itens,
+            envelope=envelope,
+            avisos=avisos,
+        )
+
+    # ---------------------------------------------------------- 11) teto (agregada)
+    @_resiliente
+    def teto(self, competencia: str, conjunto: str | None) -> TetoResponse:
+        """Classificação indicativa em relação ao subsídio do Prefeito."""
+        competencia = self._validar_competencia(competencia)
+        conjunto_id, conjunto_versao = self._resolver_conjunto(conjunto)
+        chave = ("teto", competencia, conjunto_id, conjunto_versao)
+        return self._cache.get_or_set(
+            chave, lambda: self._calcular_teto(competencia, conjunto_id, conjunto_versao)
+        )
+
+    def _calcular_teto(
+        self, competencia: str, conjunto_id: str, conjunto_versao: int
+    ) -> TetoResponse:
+        vigente = teto_para(competencia)
+        teto_valor = vigente.valor
+        sql = """
+            WITH base AS (
+                SELECT tipo_folha, valor_bruto, COALESCE(desc_teto, 0) AS desc_teto
+                  FROM v_folha_conjunto
+                 WHERE conjunto_id = ? AND conjunto_versao = ? AND competencia = ?
+            ),
+            resumo AS (
+                SELECT count(*) AS total,
+                       count(*) FILTER (WHERE valor_bruto > ?) AS acima,
+                       count(*) FILTER (WHERE desc_teto > 0) AS com_desconto,
+                       count(*) FILTER (WHERE valor_bruto > ? AND desc_teto > 0) AS ambos,
+                       count(*) FILTER (WHERE valor_bruto <= ? AND desc_teto <= 0) AS dentro
+                  FROM base
+            ),
+            tipos AS (
+                SELECT tipo_folha,
+                       count(*) AS registros,
+                       count(*) FILTER (WHERE valor_bruto > ?) AS acima,
+                       count(*) FILTER (WHERE desc_teto > 0) AS com_desconto,
+                       count(*) FILTER (WHERE valor_bruto <= ? AND desc_teto <= 0) AS dentro
+                  FROM base
+                 GROUP BY tipo_folha
+            )
+            SELECT r.total, r.acima, r.com_desconto, r.ambos, r.dentro,
+                   (
+                       SELECT COALESCE(
+                           list(struct_pack(
+                               tipo_folha := tipo_folha,
+                               registros := registros,
+                               acima_do_teto := acima,
+                               com_desconto_excedente_teto := com_desconto,
+                               dentro := dentro
+                           ) ORDER BY registros DESC, tipo_folha),
+                           []
+                       )
+                         FROM tipos
+                   ) AS por_tipo
+              FROM resumo AS r
+        """
+        parametros = [
+            conjunto_id,
+            conjunto_versao,
+            int(competencia),
+            teto_valor,
+            teto_valor,
+            teto_valor,
+            teto_valor,
+            teto_valor,
+        ]
+        linha = self.session.query(sql, parametros)[0]
+        total = int(linha[0])
+        acima = int(linha[1])
+        com_desconto = int(linha[2])
+        ambos = int(linha[3])
+        dentro = int(linha[4])
+        por_tipo = [
+            TetoPorTipo(
+                tipo_folha=str(item["tipo_folha"]),
+                registros=int(item["registros"]),
+                acima_do_teto=int(item["acima_do_teto"]),
+                com_desconto_excedente_teto=int(item["com_desconto_excedente_teto"]),
+                dentro=int(item["dentro"]),
+            )
+            for item in (linha[5] or [])
+        ]
+
+        avisos: list[str] = []
+        if total == 0:
+            avisos.append(f"conjunto_sem_registros:{conjunto_id}@{conjunto_versao}")
+        if vigente.valor_presumido:
+            avisos.append("teto_presumido:sem_norma_localizada_para_2026")
+
+        envelope = self._envelope(
+            [competencia],
+            (conjunto_id, conjunto_versao),
+            {
+                "competencia": competencia,
+                "conjunto": conjunto_id,
+                "conjunto_versao": conjunto_versao,
+                "teto_tabela": "teto_municipal",
+                "teto_versao": 1,
+                "teto_valor": _money(teto_valor),
+                "teto_referencia": vigente.referencia.isoformat(),
+                "base_utilizada": "valor_bruto",
+            },
+            [
+                (
+                    "o teto é o subsídio do Prefeito (CF art. 37, XI, redação da EC "
+                    "41/2003), aplicado por tabela de vigência e pelo valor do último dia "
+                    "da competência; meses com mudança de norma são ambíguos por grão da fonte."
+                ),
+                (
+                    "NÃO se sabe quais parcelas a fonte considerou no teto: a fonte publica "
+                    "apenas bruto e descontos. A classificação é indicativa e NUNCA uma "
+                    "conclusão jurídica (§9.9)."
+                ),
+                (
+                    "a base utilizada é valor_bruto; o teto constitucional pode incidir "
+                    "sobre um subconjunto de parcelas que o arquivo não discrimina."
+                ),
+                (
+                    "desc_teto > 0 ('DESCONTOS EXCEDENTE DE TETO') é um sinal da própria "
+                    "fonte, não o teto e não prova de extrapolação."
+                ),
+                (
+                    "as categorias acima_do_teto e com_desconto_excedente_teto podem se "
+                    "sobrepor; 'dentro' é o resto (nem acima, nem com desconto excedente)."
+                ),
+                (
+                    "valor de 2026 é presumido: não foi localizada norma nova; confiança "
+                    "média (REFERENCIAS_EXTERNAS §2)."
+                ),
+            ],
+        )
+        return TetoResponse(
+            competencia=competencia,
+            teto=TetoInfo(
+                valor=_money(teto_valor) or "0",
+                vigencia_inicio=vigente.vigencia_inicio.isoformat(),
+                vigencia_fim=(
+                    vigente.vigencia_fim.isoformat() if vigente.vigencia_fim else None
+                ),
+                norma=vigente.norma,
+                confianca=vigente.confianca,
+                valor_presumido=vigente.valor_presumido,
+            ),
+            base_utilizada="valor_bruto",
+            classificacao=TetoClassificacao(
+                total=total,
+                acima_do_teto=acima,
+                com_desconto_excedente_teto=com_desconto,
+                acima_e_com_desconto=ambos,
+                dentro=dentro,
+            ),
+            por_tipo=por_tipo,
+            envelope=envelope,
+            avisos=avisos,
+        )
+
+    # ------------------------------------------------------ 12) perfil (D023)
+    @_resiliente
+    def perfil(
+        self, matricula: str, conjunto: str | None, limite_competencias: int
+    ) -> PerfilResponse:
+        """Histórico individual de uma matrícula — **porta detalhada** (D023)."""
+        if _RE_MATRICULA.match(matricula or "") is None:
+            raise ParametroInvalido(
+                "matrícula deve ser texto de 1 a 32 caracteres "
+                "(dígitos, letras, ponto, hífen ou sublinhado); zeros à esquerda são "
+                "preservados e não há conversão para inteiro.",
+                campo="matricula",
+            )
+        if not 1 <= limite_competencias <= 70:
+            raise ParametroInvalido(
+                "limite_competencias deve estar entre 1 e 70.", campo="limite_competencias"
+            )
+        conjunto_id, conjunto_versao = self._resolver_conjunto(conjunto)
+        chave = ("perfil", matricula, conjunto_id, conjunto_versao, limite_competencias)
+        return self._cache.get_or_set(
+            chave,
+            lambda: self._calcular_perfil(
+                matricula, conjunto_id, conjunto_versao, limite_competencias
+            ),
+        )
+
+    def _calcular_perfil(
+        self,
+        matricula: str,
+        conjunto_id: str,
+        conjunto_versao: int,
+        limite_competencias: int,
+    ) -> PerfilResponse:
+        # Uma única consulta: CTEs materializadas garantem uma varredura da
+        # matrícula e uma da competência mais recente (sem N+1).
+        sql = """
+            WITH alvo AS MATERIALIZED (
+                SELECT competencia, tipo_folha, sigla_ua, valor_bruto, valor_liquido,
+                       registros_na_chave, source_line
+                  FROM v_folha_conjunto
+                 WHERE conjunto_id = ? AND conjunto_versao = ? AND matricula = ?
+            ),
+            competencias_alvo AS MATERIALIZED (
+                SELECT DISTINCT competencia FROM alvo ORDER BY competencia DESC LIMIT ?
+            ),
+            base AS MATERIALIZED (
+                SELECT a.* FROM alvo AS a
+                  JOIN competencias_alvo AS c ON a.competencia = c.competencia
+            ),
+            vinculos AS (
+                SELECT sigla_ua,
+                       min(competencia) AS primeira,
+                       max(competencia) AS ultima,
+                       count(DISTINCT competencia) AS competencias,
+                       list(DISTINCT tipo_folha) AS tipos
+                  FROM base
+                 GROUP BY sigla_ua
+            ),
+            serie AS (
+                SELECT competencia, tipo_folha, sigla_ua, valor_bruto, valor_liquido,
+                       registros_na_chave
+                  FROM base
+                 ORDER BY competencia, sigla_ua, tipo_folha, source_line
+            ),
+            resumo AS (
+                SELECT count(*) AS registros,
+                       count(DISTINCT competencia) AS competencias_presentes,
+                       min(competencia) AS primeira,
+                       max(competencia) AS ultima,
+                       COALESCE(sum(valor_bruto), 0) AS bruto_total,
+                       COALESCE(sum(valor_liquido), 0) AS liquido_total,
+                       avg(valor_bruto) AS media_bruta,
+                       quantile_cont(valor_bruto, 0.5) AS mediana_bruta,
+                       max(valor_bruto) AS maximo_bruto
+                  FROM base
+            ),
+            ultima AS (
+                SELECT max(competencia) AS competencia FROM base
+            ),
+            meu AS (
+                SELECT max(valor_bruto) AS valor
+                  FROM base
+                 WHERE competencia = (SELECT competencia FROM ultima)
+            ),
+            competencia_ultima AS MATERIALIZED (
+                SELECT valor_bruto
+                  FROM v_folha_conjunto AS p
+                 WHERE p.conjunto_id = ? AND p.conjunto_versao = ?
+                   AND p.competencia = (SELECT competencia FROM ultima)
+            ),
+            posicao AS (
+                SELECT (SELECT competencia FROM ultima) AS competencia,
+                       (SELECT valor FROM meu) AS valor,
+                       count(*) FILTER (WHERE valor_bruto > (SELECT valor FROM meu)) + 1
+                           AS posicao,
+                       count(*) AS total
+                  FROM competencia_ultima
+            )
+            SELECT
+                (
+                    SELECT COALESCE(
+                        list(struct_pack(
+                            sigla_ua := sigla_ua,
+                            primeira := primeira,
+                            ultima := ultima,
+                            competencias := competencias,
+                            tipos := tipos
+                        ) ORDER BY sigla_ua),
+                        []
+                    )
+                      FROM vinculos
+                ) AS vinculos,
+                (
+                    SELECT COALESCE(
+                        list(struct_pack(
+                            competencia := competencia,
+                            tipo_folha := tipo_folha,
+                            sigla_ua := sigla_ua,
+                            valor_bruto := valor_bruto,
+                            valor_liquido := valor_liquido,
+                            registros_na_chave := registros_na_chave
+                        ) ORDER BY competencia, sigla_ua, tipo_folha),
+                        []
+                    )
+                      FROM serie
+                ) AS serie,
+                (
+                    SELECT struct_pack(
+                        registros := registros,
+                        competencias_presentes := competencias_presentes,
+                        primeira := primeira,
+                        ultima := ultima,
+                        bruto_total := bruto_total,
+                        liquido_total := liquido_total,
+                        media_bruta := media_bruta,
+                        mediana_bruta := mediana_bruta,
+                        maximo_bruto := maximo_bruto
+                    )
+                      FROM resumo
+                ) AS resumo,
+                (
+                    SELECT struct_pack(
+                        competencia := competencia,
+                        posicao := posicao,
+                        total := total,
+                        valor := valor
+                    )
+                      FROM posicao
+                ) AS posicao,
+                (SELECT count(DISTINCT competencia) FROM alvo) AS competencias_totais
+        """
+        parametros = [
+            conjunto_id,
+            conjunto_versao,
+            matricula,
+            limite_competencias,
+            conjunto_id,
+            conjunto_versao,
+        ]
+        linha = self.session.query(sql, parametros)[0]
+        vinculos_brutos = linha[0] or []
+        serie_bruta = linha[1] or []
+        resumo_bruto = linha[2]
+        posicao_bruta = linha[3]
+        competencias_totais = int(linha[4] or 0)
+
+        if not resumo_bruto or int(resumo_bruto["registros"]) == 0:
+            raise RecursoNaoEncontrado(
+                "matrícula não encontrada no conjunto e na janela solicitada.",
+                campo="matricula",
+            )
+
+        vinculos = [
+            PerfilVinculo(
+                sigla_ua=str(item["sigla_ua"]),
+                primeira=_competencia_str(item["primeira"]),
+                ultima=_competencia_str(item["ultima"]),
+                competencias=int(item["competencias"]),
+                tipos=sorted(str(tipo) for tipo in (item["tipos"] or [])),
+            )
+            for item in vinculos_brutos
+        ]
+        serie = [
+            PerfilSerieItem(
+                competencia=_competencia_str(item["competencia"]),
+                tipo_folha=str(item["tipo_folha"]),
+                sigla_ua=str(item["sigla_ua"]),
+                valor_bruto=_money(item["valor_bruto"]) or "0",
+                valor_liquido=_money(item["valor_liquido"]) or "0",
+                registros_na_chave=int(item["registros_na_chave"]),
+            )
+            for item in serie_bruta
+        ]
+        resumo = PerfilResumo(
+            registros=int(resumo_bruto["registros"]),
+            competencias_presentes=int(resumo_bruto["competencias_presentes"]),
+            primeira=_competencia_str(resumo_bruto["primeira"]),
+            ultima=_competencia_str(resumo_bruto["ultima"]),
+            bruto_total=_money(resumo_bruto["bruto_total"]) or "0",
+            liquido_total=_money(resumo_bruto["liquido_total"]) or "0",
+            media_bruta=_money(resumo_bruto["media_bruta"]) or "0",
+            mediana_bruta=_money(resumo_bruto["mediana_bruta"]),
+            maximo_bruto=_money(resumo_bruto["maximo_bruto"]) or "0",
+        )
+        if not posicao_bruta or posicao_bruta.get("competencia") is None:
+            raise RecursoNaoEncontrado(
+                "matrícula sem competência observável para posição.", campo="matricula"
+            )
+        posicao = PerfilPosicao(
+            competencia=_competencia_str(posicao_bruta["competencia"]),
+            posicao=int(posicao_bruta["posicao"]),
+            total=int(posicao_bruta["total"]),
+            valor=_money(posicao_bruta["valor"]) or "0",
+        )
+
+        competencias = sorted({item.competencia for item in serie})
+        avisos: list[str] = []
+        if len(vinculos) > 1:
+            avisos.append(f"multiplos_vinculos:{len(vinculos)}")
+        chaves_multiplas = sum(1 for item in serie if item.registros_na_chave > 1)
+        if chaves_multiplas:
+            avisos.append(f"registros_em_chave_multipla:{chaves_multiplas}")
+        negativos = sum(1 for item in serie if Decimal(item.valor_liquido) < 0)
+        if negativos:
+            avisos.append(f"liquido_negativo:{negativos}")
+        if competencias_totais > limite_competencias:
+            avisos.append(f"historico_limitado:{limite_competencias}")
+
+        envelope = self._envelope(
+            competencias,
+            (conjunto_id, conjunto_versao),
+            {
+                "matricula": matricula,
+                "conjunto": conjunto_id,
+                "conjunto_versao": conjunto_versao,
+                "limite_competencias": limite_competencias,
+                "janela": "ultimas_competencias_em_que_a_matricula_aparece",
+            },
+            [
+                (
+                    "PORTA DETALHADA (D023): expõe matrícula, valores individuais e histórico. "
+                    "Uso apenas local; não deve ser consumida pelo Rio Copilot nem por "
+                    "exportações agregadas."
+                ),
+                (
+                    "a matrícula é texto exato: zeros à esquerda são preservados e não há "
+                    "conversão para inteiro (D044)."
+                ),
+                (
+                    "vínculos são agrupamentos observados por sigla_ua; a mesma pessoa pode "
+                    "ter múltiplos vínculos e eles NÃO são consolidados (D025)."
+                ),
+                (
+                    "cada item da série é um registro de pagamento; registros_na_chave > 1 "
+                    "indica multiplicidade de chave preservada (D027)."
+                ),
+                (
+                    "posição é por registro de valor bruto na última competência observada, "
+                    "não por pessoa; empates compartilham a posição."
+                ),
+                (
+                    "a janela usa as N competências mais recentes em que a matrícula "
+                    "aparece; ausência de registro não é desligamento confirmado (§9.11)."
+                ),
+                (
+                    "bruto e líquido são valores oficiais independentes; a soma dos "
+                    "descontos não reproduz o líquido (D034)."
+                ),
+            ],
+        )
+        return PerfilResponse(
+            matricula=matricula,
+            vinculos=vinculos,
+            serie=serie,
+            resumo=resumo,
+            posicao=posicao,
+            envelope=envelope,
+            avisos=avisos,
+        )
+
 
 __all__ = [
     "CACHE_TTL_SECONDS",
     "CONJUNTO_PADRAO",
+    "FAIXAS_ANOMALIA_VALOR",
     "FAIXAS_PADRAO",
+    "FAIXAS_SUPERSALARIO_PADRAO",
+    "LIMIAR_PADRAO",
     "METRICAS_EVOLUCAO",
     "METRICAS_SERIE",
     "AnalyticsService",

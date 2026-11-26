@@ -152,29 +152,55 @@ def _views_sql(settings: Settings) -> list[str]:
 
 @dataclass
 class AnalyticsSession:
-    """Conexão única + lock; toda consulta passa por ``query``/``query_df``."""
+    """Conexão única + lock; toda consulta passa por ``query``/``query_df``.
+
+    ``close`` é idempotente e marca o objeto como fechado. Uma sessão fechada
+    não pode ser reutilizada: ``query``/``query_df``/``columns`` levantam
+    ``duckdb.ConnectionException`` e ``open_session`` devolve uma sessão nova.
+    """
 
     connection: duckdb.DuckDBPyConnection
     lock: threading.Lock
     parquet_dir: Path
+    _closed: bool = False
+
+    @property
+    def closed(self) -> bool:
+        """``True`` depois de ``close`` (ou de uma falha de fechamento)."""
+        return self._closed
+
+    def _ensure_open(self) -> None:
+        if self._closed:
+            raise duckdb.ConnectionException("sessão DuckDB já foi fechada.")
 
     def query(self, sql: str, params: list[Any] | None = None) -> list[tuple]:
         with self.lock:
+            self._ensure_open()
             return self.connection.execute(sql, params or []).fetchall()
 
     def query_df(self, sql: str, params: list[Any] | None = None):
         """Executa e devolve ``polars.DataFrame`` (sem expor a conexão)."""
         with self.lock:
+            self._ensure_open()
             return self.connection.execute(sql, params or []).pl()
 
     def columns(self, view: str) -> list[str]:
         with self.lock:
+            self._ensure_open()
             cursor = self.connection.execute(f"SELECT * FROM {view} LIMIT 0")
             return [item[0] for item in cursor.description]
 
     def close(self) -> None:
+        """Fecha a conexão e marca a sessão; chamadas repetidas são no-op."""
         with self.lock:
-            self.connection.close()
+            if self._closed:
+                return
+            try:
+                self.connection.close()
+            except Exception as exc:  # noqa: BLE001 — fechar nunca deve falhar o processo
+                logger.debug("Falha ao fechar conexão DuckDB: %s", type(exc).__name__)
+            finally:
+                self._closed = True
 
 
 _SESSIONS: dict[str, AnalyticsSession] = {}
@@ -191,8 +217,12 @@ def open_session(settings: Settings | None = None) -> AnalyticsSession:
     key = str(settings.parquet_dir.resolve())
     with _SESSIONS_LOCK:
         existing = _SESSIONS.get(key)
-        if existing is not None:
+        if existing is not None and not existing.closed:
             return existing
+        if existing is not None:
+            # Sessão fechada externamente (reset_sessions, script, falha):
+            # nunca devolver a conexão morta; substitui por uma nova.
+            _SESSIONS.pop(key, None)
 
         settings.duckdb_tmp_dir.mkdir(parents=True, exist_ok=True)
         connection = duckdb.connect(database=":memory:")
