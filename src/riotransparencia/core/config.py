@@ -37,6 +37,8 @@ class Settings(BaseSettings):
         default_factory=lambda: Path(__file__).resolve().parents[3] / "data"
     )
     db_name: str = "operacional.sqlite3"
+    #: Limite de memória do DuckDB (ex.: "2GB"). Vazio = padrão da biblioteca.
+    duckdb_memory: str = ""
 
     @property
     def raw_dir(self) -> Path:
@@ -52,6 +54,31 @@ class Settings(BaseSettings):
     def parquet_dir(self) -> Path:
         """Armazenamento analítico (Parquet consultado por DuckDB)."""
         return self.data_dir / "parquet"
+
+    @property
+    def staging_dir(self) -> Path:
+        """Staging endereçado por conteúdo (``processed/staging``)."""
+        return self.processed_dir / "staging"
+
+    @property
+    def fact_dir(self) -> Path:
+        """Dataset ``fact_pagamento`` particionado por competência e run."""
+        return self.parquet_dir / "fact_pagamento"
+
+    @property
+    def parquet_meta_dir(self) -> Path:
+        """Ponteiros e conjuntos versionados (``parquet/_meta``)."""
+        return self.parquet_dir / "_meta"
+
+    @property
+    def duckdb_tmp_dir(self) -> Path:
+        """Spill do DuckDB dentro de ``data/`` (nunca no %TEMP% do sistema)."""
+        return self.data_dir / "tmp" / "duckdb"
+
+    @property
+    def etl_lock_path(self) -> Path:
+        """Lock único do ETL (``metadata/etl.lock``)."""
+        return self.metadata_dir / "etl.lock"
 
     @property
     def metadata_dir(self) -> Path:
@@ -88,6 +115,10 @@ class Settings(BaseSettings):
             self.logs_dir,
             self.backups_dir,
             self.reports_dir,
+            self.staging_dir,
+            self.fact_dir,
+            self.parquet_meta_dir,
+            self.duckdb_tmp_dir,
         )
 
     def ensure_dirs(self) -> None:

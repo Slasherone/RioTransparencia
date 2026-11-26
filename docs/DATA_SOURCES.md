@@ -198,7 +198,7 @@ exatas (30 grupos → 30 linhas redundantes).
 | 6 | `DESCONTOS DE IR` | String | 47.907 | 100% `^\d+,\d{2}$` · 31,8% são `0,00` |
 | 7 | `OUTROS DESCONTOS` | String | 71.207 | 100% `^\d+,\d{2}$` · 16,6% são `0,00` |
 | 8 | `DESCONTOS EXCEDENTE DE TETO` | String | 662 | 100% `^\d+,\d{2}$` · 99,6% são `0,00` |
-| 9 | `REMUNERAÇÃO LÍQUIDA` | String | 90.881 | 100% `^\d+,\d{2}$` · 0,5% são `0,00` |
+| 9 | `REMUNERAÇÃO LÍQUIDA` | String | 90.881 | 100% `^\d+,\d{2}$` ou negativo · 0,5% são `0,00` · **118 negativos (0,05%)** |
 
 ### 5.2 Competência 202610 (mais recente do catálogo)
 
@@ -216,7 +216,7 @@ exatas (425 grupos → 425 linhas redundantes).
 | 6 | `DESCONTOS DE IR` | String | 40.611 | 100% `^\d+,\d{2}$` · 67,3% são `0,00` |
 | 7 | `OUTROS DESCONTOS` | String | 60.682 | 100% `^\d+,\d{2}$` · 57,6% são `0,00` |
 | 8 | `DESCONTOS EXCEDENTE DE TETO` | String | 749 | 100% `^\d+,\d{2}$` · 99,6% são `0,00` |
-| 9 | `REMUNERAÇÃO LÍQUIDA` | String | 134.121 | 100% `^\d+,\d{2}$` · 0,5% são `0,00` |
+| 9 | `REMUNERAÇÃO LÍQUIDA` | String | 134.121 | 100% `^\d+,\d{2}$` ou negativo · 0,5% são `0,00` · **107 negativos (0,04%)** |
 
 ### 5.3 Diferenças de schema entre 202111 e 202610
 
@@ -301,9 +301,14 @@ pessoa; matrícula diferente não prova pessoas diferentes — daí o modelo em 
 níveis (pessoa ↔ vínculo ↔ pagamento) e a separação entre "identificação
 confirmada" e "possível correspondência".
 
-Valores monetários: as 6 colunas seguem `^\d+,\d{2}$` — vírgula decimal,
-**sem separador de milhar**, sem negativos, sem vazios, largura máxima 9
-(`999999,99`). O ETL pode usar parsing estrito; valor fora do padrão deve gerar
+Valores monetários: as 6 colunas usam vírgula decimal, **sem separador de milhar**,
+sem vazios e largura máxima 9 (`999999,99`). Cinco colunas são estritamente
+`^\d+,\d{2}$`. **`REMUNERAÇÃO LÍQUIDA` tem valores negativos**: 10.349 linhas na
+base inteira (0,0598%), presentes nas 70 competências (118 em 202111, 107 em
+202610), sempre nessa coluna. O formato é `^-\d+,\d{2}$` e o sinal **não é
+erro**: pode representar desconto maior que o líquido (ex.: empréstimo,
+pensão). O ETL preserva o valor, marca (`liquido_negativo`) e relata — nunca
+corrige nem descarta. Qualquer outro formato fora desses dois padrões deve gerar
 erro registrado, nunca `null` silencioso.
 
 ### 6.1 A chave natural NÃO é única
@@ -321,6 +326,21 @@ e a duplicidade de chave deve ser sinalizada separadamente da duplicidade exata
 de linha (60/30 e 850/425). Investigue-se se são pagamentos distintos com os
 mesmos atributos ou repetição de registro — **não é possível decidir pela
 fonte**.
+
+Na base inteira (70 competências, 17.304.627 registros), medidas no ETL:
+
+| Métrica | Valor |
+| --- | ---: |
+| Grupos de duplicidade exata de linha | **104.036** (227.827 linhas envolvidas) |
+| Linhas extras (não primárias) | **123.791** |
+| Competências afetadas por duplicidade exata | **53 de 70** |
+| Chaves com mais de um registro | **191.786** (presentes nas 70 competências) |
+| Registros com aspa dupla literal | 141 |
+
+Nenhuma linha foi removida: todas estão marcadas (`dup_exata_grupo`,
+`dup_primario`, `registros_na_chave`, `multiplos_registros`) e somam exatamente
+o total de registros. Política de uso (D027): métricas monetárias devem declarar
+se consolidam duplicidade exata e **nunca** consolidam multiplicidade de chave.
 
 ### 6.2 A identidade contábil `bruto − descontos = líquido` NÃO se verifica
 

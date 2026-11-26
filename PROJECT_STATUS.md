@@ -4,76 +4,83 @@ Atualizado em: 2026-11-26
 
 ## Fase atual
 
-**Fase 2 — Coleta e armazenamento: concluída.**
-**Fase 3 — ETL e modelagem: próxima** (arquitetura e modelo já definidos).
+**Fases 1–3 concluídas** (diagnóstico, coleta e ETL/modelagem).
+**Fase 4 — API analítica: parcial** (metadados prontos; consultas analíticas a construir).
+**Fase 5 — frontend: não iniciada.**
 
 ## Concluído
 
 ### Fase 1 — Diagnóstico e base do projeto
 - [x] Plano validado; inspeção do repositório e do portal oficial.
-- [x] Estrutura base (`src/riotransparencia`, `tests`, `scripts`, `docs`), `AGENTS.md`, `.gitignore`, `pyproject.toml`.
-- [x] Configuração central (`RIO_*`) e logging rotativo; API mínima (`/api/health`, `/api/status`); bootstrap do SQLite.
+- [x] Estrutura base, `AGENTS.md`, configuração `RIO_*`, logging, API mínima, bootstrap do SQLite.
 - [x] Ambiente virtual (Python 3.14.4) com dependências validadas.
 
 ### Fase 2 — Coleta e armazenamento
-- [x] `ingest/catalog.py` — parse tolerante do HTML, allowlist de domínios, retry, catálogo datado + `catalog_latest.json`.
-- [x] `ingest/registry.py` — `files` e `download_history` (com `attempts`/`bytes_partial`), WAL + `busy_timeout`, upsert atômico.
-- [x] `ingest/downloader.py` — HEAD + GET condicional (304), `.part` com SHA-256, retomada `Range`/`If-Range`,
-      versionamento em `versions/`, guarda de 1 GiB, validação de payload, allowlist em redirects.
-- [x] Download concorrente por faixas (`--concurrency`, padrão 4): `Content-Range` validado, SHA-256 conferido,
-      fallback sequencial, recuo para 1 conexão após 2 falhas (D038).
-- [x] `backfill --from/--to` (só HEAD) → `catalog_extra.json` separado do catálogo oficial (D039).
-- [x] `ingest/inspect_csv.py` v1.2.0 — quoting desabilitado, varredura estrutural em bytes, `integrity_checks`,
-      transcode estrito com fallback `latin-1`, remoção de linhas em branco na cópia de leitura, sem extremos de
-      identificador/dinheiro nos metadados (D036, D037, D045).
-- [x] **Coleta completa: 70 competências (202101–202610), 1.791.361.900 bytes, em 12,5 min, zero falhas.**
-- [x] **Inspeção completa: 70/70 com `integrity_ok=true`, 17.304.627 registros, 0 reprovadas.**
-- [x] `docs/DATA_SOURCES.md` completo (fonte, catálogo, formato, schema por competência, grão, riscos).
-- [x] `scripts/update_data.ps1` e `scripts/register_schedule.ps1` (dry-run por padrão) + `docs/OPERATIONS.md`.
-- [x] Suíte de testes: **95 passando**; `ruff check src tests` limpo.
+- [x] Catálogo (parse tolerante, allowlist, retry), registry com WAL, downloader com retomada/versionamento.
+- [x] Download concorrente por faixas `Range` (`--concurrency` 4), `Content-Range` e SHA-256 conferidos,
+      fallback sequencial, recuo para 1 conexão (D038).
+- [x] Backfill das 10 competências fora da janela publicada, em arquivo separado (D039).
+- [x] **70 competências (202101–202610), 1.791.361.900 bytes, em 12,5 min, zero falhas.**
+- [x] Inspeção das 70: **`integrity_ok=true` em 70/70**, 17.304.627 registros, 0 reprovadas.
+- [x] Scripts de coleta e agendamento (dry-run), `docs/OPERATIONS.md`, `docs/DATA_SOURCES.md` completo.
 
-### Fatos medidos sobre os dados (evidência em `docs/DATA_SOURCES.md` §5–6)
-- [x] 10 colunas idênticas em 69 das 70 competências; `202405` difere apenas no tipo inferido de `MATRICULA`
-      (1 registro malformado em 213.892).
-- [x] `MATRICULA` é texto: 19–28% dos valores têm zero à esquerda; ler como inteiro funde identificadores
-      (714 e 528 colisões medidas). Decisão D044.
-- [x] A chave `(MATRICULA, SIGLA_UA, TIPO_FOLHA)` **não é única**: 1.013 e 1.574 linhas excedentes.
-- [x] A identidade `bruto − descontos = líquido` **não fecha** (68,25% e 32,77% dos casos; nunca positiva),
-      e fecha 100% nas linhas sem desconto. Valores oficiais independentes (D034).
-- [x] 810 linhas em branco em 9 competências; 2 competências com bytes indefinidos em cp1252 (D045).
-- [x] `TIPO_FOLHA` truncado em 20 caracteres na origem; 15–31 valores por competência; sem dicionário oficial
-      (`docs/REFERENCIAS_EXTERNAS.md`).
+### Fase 3 — ETL e modelagem
+- [x] Pacote `etl/` (parse, build, validate, publish, store, views, run, CLI `build`/`status`).
+- [x] Staging tipado: `MATRICULA` texto (D044), `Decimal(14,2)`, `source_line` + SHA na identidade,
+      aspas literais e matrícula malformada marcadas, linhas em branco fora da leitura.
+- [x] Validação fail-closed por competência (10 colunas, linhas, SHA, formato monetário) e
+      diagnósticos não bloqueantes (desvio contábil, duplicidade, multiplicidade de chave).
+- [x] Parquet `fact_pagamento/competencia=YYYYMM/run=<id>/data.parquet` (zstd), builds imutáveis,
+      publicação atômica por `_meta` com rollback, `etl_runs`/`etl_competencia` no SQLite.
+- [x] Conjuntos versionados: `folha_mensal@1` = `NORMAL` (aprovado, D046); `complementos@1` = não-NORMAL
+      (proposto, D049).
+- [x] **Build completo: 70/70 publicados em 82,7 s; segunda rodada `unchanged` em 2,4 s.**
+- [x] Views DuckDB: `v_pagamento`, `v_chave_registro`, `v_desvio_liquido`, `v_folha_conjunto` (D051).
+- [x] Parquet 507,4 MB; staging 827,0 MB; derivado total ~1,24 GiB.
+- [x] Números do ETL conferem com a inspeção em **70/70** competências (linhas, duplicidades).
 
-### Arquitetura e documentação
-- [x] `docs/ARCHITECTURE.md` e `docs/DATA_MODEL.md` (camadas, Parquet/DuckDB, linhagem, conjuntos de folha,
-      duplicidades preservadas, sem entidade "pessoa"). Decisões D012–D035.
-- [x] `docs/REFERENCIAS_EXTERNAS.md` — ausência de dicionário oficial, teto por vigência (subsídio do Prefeito),
-      IPCA (SIDRA 1737/2266).
-- [x] `docs/DECISION_LOG.md` (D001–D045).
+### Fase 4 — API (parcial)
+- [x] `/api/health`, `/api/status` (enriquecido), `/api/competencias`, `/api/competencias/{AAAAMM}`,
+      `/api/atualizacoes`, `/api/base/resumo`, `/api/qualidade`.
+- [x] SQLite read-only, sem dados pessoais nas respostas, cache de 5 s, `avisos` em vez de 500 (D047).
+- [ ] Consultas analíticas (rankings, séries, concentração, teto, composição) sobre as views do ETL.
 
 ## Em andamento
 
-- Nada em execução. A Fase 3 depende de uma decisão de produto: **quais `TIPO_FOLHA` compõem a "folha mensal"**
-  (não há dicionário oficial; o conjunto será nomeado, versionado e exibido).
+- Nada em execução. Próximo bloco: endpoints analíticos (Fase 4) e frontend (Fase 5).
 
-## Pendências (próximas fases)
+## Fatos medidos (evidência em `docs/DATA_SOURCES.md` §5–6)
 
-- Fase 3: staging tipado (`MATRICULA` texto, valores `Decimal`), `registros_na_chave`, Parquet por competência
-  com builds imutáveis e `_meta`, views DuckDB, validações, idempotência, linhagem, relatório de qualidade.
-- Fase 3: definir `folha_mensal@1` e demais conjuntos (complementos, eventuais) com o usuário.
-- Fase 3: mapeamento `SIGLA_UA` → órgão/área (`mapeamento_ua` v001), com confiança e evidência.
-- Fase 3: pedido LAI (Casa Civil/IplanRio) por dicionário, domínio de `TIPO_FOLHA` e formato de `SIGLA_UA`.
-- Fases 4–9: API analítica, frontend, módulos analíticos, monitoramento/investigações, qualidade, Rio Copilot.
-- Operação: agendar a coleta diária (`register_schedule.ps1 -Apply`) — não executado ainda.
-- Operação: inspeção diária reprocessa as 70 competências; avaliar inspeção apenas de arquivos novos/alterados.
+- 10 colunas idênticas em 69/70; `202405` difere só no tipo inferido de `MATRICULA` (1 valor malformado).
+- `MATRICULA` é texto: 19–28% com zero à esquerda; como inteiro funde 714/528 identificadores (D044).
+- Chave `(MATRICULA, SIGLA_UA, TIPO_FOLHA)` não única: 191.786 chaves com mais de um registro na base.
+- Duplicidade exata: 104.036 grupos / 123.791 linhas extras, em 53 de 70 competências; nada removido.
+- `bruto − descontos = líquido` não fecha (6.892.981 zeros, 10.411.646 negativos, 0 positivos) — diagnóstico.
+- `REMUNERAÇÃO LÍQUIDA` negativa em 10.349 linhas (0,0598%), todas as competências; nenhuma outra coluna (D048).
+- `TIPO_FOLHA` truncado em 20 caracteres; 15–31 valores por competência; sem dicionário oficial (D041).
+
+## Pendências
+
+- Fase 4: consultas analíticas e envelope de proveniência na API.
+- Fase 5: frontend (ECharts, filtros globais, dark mode, responsividade).
+- Fase 6–9: módulos analíticos, monitoramento/investigações, qualidade documentada, Rio Copilot local.
+- Fase 3 (dívidas): `mapeamento_ua` v001; `v_unidade`/`v_vinculo_competencia`/`v_matricula_competencia`;
+  retenção/GC de staging e de builds antigos; bump de `ETL_VERSION` se a rastreabilidade exigir.
+- Operação: agendar coleta diária (`register_schedule.ps1 -Apply`) e ETL incremental diário.
+- Operação: inspeção diária reprocessa 70 arquivos; avaliar inspeção só de novos/alterados.
+- Conteúdo: pedido LAI (dicionário, domínio de `TIPO_FOLHA`, formato de `SIGLA_UA`).
 
 ## Problemas abertos
 
-- `TIPO_FOLHA` e `SIGLA_UA` sem documentação oficial (D041) — mitigado por conjuntos versionados e pedido LAI.
-- Natureza dos excedentes de chave (1.013/1.574) não determinável pela fonte: preservados e marcados, nunca
-  consolidados silenciosamente.
+- Sem dicionário oficial: `TIPO_FOLHA`/`SIGLA_UA` dependem de conjuntos e mapeamentos versionados (D041).
+- Natureza dos excedentes de chave não determinável pela fonte: preservados e marcados.
+- `complementos@1` aguarda validação do usuário para deixar de ser `proposto`.
+
+## Testes e qualidade
+
+- `pytest tests`: **143 passando**; `ruff check src tests` limpo.
+- Cobertura: ingestão (catálogo, downloader, inspeção, registry), ETL (T01–T28), API (20), base/health.
 
 ## Decisões recentes
 
-- `docs/DECISION_LOG.md`: D001–D045. Destaques: D036/D037/D045 (privacidade e integridade da inspeção),
-  D038 (taxa imprevisível, concorrência 4), D039 (backfill separado), D044 (`MATRICULA` texto).
+- `docs/DECISION_LOG.md`: D001–D051.

@@ -599,6 +599,14 @@ desprezível.
 | `source_origin` | VARCHAR | `catalogo` \| `fora_janela` \| `manual` |
 | `manifest_path` | VARCHAR | caminho do manifest |
 
+> **Nota de implementação (2026-11-26, D050).** O ponteiro publicado ganhou a
+> coluna aditiva `build_fingerprint` (VARCHAR), usada para decidir idempotência
+> sem abrir o Parquet. O fato ganhou `multiplos_registros` (BOOLEAN), derivado de
+> `registros_na_chave`. `LAYOUT_VERSION` permanece 1. As views previstas nesta
+> seção foram implementadas em `etl/views.py` (D051); `v_tipo_folha_catalogo`,
+> `v_unidade`, `v_vinculo_competencia` e `v_matricula_competencia` ainda não
+> existem.
+
 70 linhas. Escrito de forma atômica na publicação. É o **ponteiro de versão** (§D014) e a
 ponte entre SQLite e as views.
 

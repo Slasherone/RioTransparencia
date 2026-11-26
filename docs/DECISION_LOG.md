@@ -165,3 +165,30 @@ SQLite em `mode=ro` (com `PRAGMA query_only`) e os JSONs de inspeção, devolven
 taxas, hashes e nomes de coluna — nunca nome, matrícula ou valor individual. Falha de arquivo ou
 JSON corrompido não derruba a rota: aparece em `avisos`. Qualquer rota com registro individual
 exige decisão explícita do usuário (porta detalhada, D023).
+
+## D048 — 2026-11-26 — Líquido negativo é valor válido, não erro
+Correção de uma medição anterior (que verificou negativos apenas em `REMUNERAÇÃO BRUTA`): a base
+tem **10.349 linhas com `REMUNERAÇÃO LÍQUIDA` negativa** (0,0598%), em todas as 70 competências,
+e **nenhum** negativo nas outras cinco colunas. Decisão: o padrão aceito de líquido admite sinal
+negativo; o valor é preservado e **contabilizado** por competência (`liquido_negativo` no relatório
+de qualidade, com aviso), sem correção e sem descarte. As demais colunas continuam estritamente
+`^\d+,\d{2}$` e violação é fail-closed.
+
+## D049 — 2026-11-26 — `complementos@1` é partição por exclusão
+O conjunto `complementos@1` (status `proposto`) contém todos os `TIPO_FOLHA != 'NORMAL'` e existe
+para garantir que nada fique fora de qualquer conjunto. **Não** afirma que os tipos tenham a mesma
+natureza nem os classifica semanticamente — isso depende do dicionário oficial (D041). `folha_mensal@1`
+é `aprovado` (D046); `complementos@1` precisa de validação do usuário antes de ser `aprovado`.
+
+## D050 — 2026-11-26 — Identidade de build, `--run-id` e campos aditivos
+`etl_run_id = fingerprint[:16]`, derivado de (competência, SHA-256 do CSV, versão do ETL, versões de
+layout/staging/conjuntos). `--run-id` identifica a **invocação** (auditoria), não o build — repetir
+com o mesmo conteúdo retorna `unchanged`. Dois campos foram acrescentados ao modelo: `build_fingerprint`
+no ponteiro de `_meta` (para decidir idempotência sem ler o Parquet) e `multiplos_registros` no fato
+(derivado de `registros_na_chave`). `LAYOUT_VERSION` permanece 1.
+
+## D051 — 2026-11-26 — Views DuckDB implementadas em `etl/views.py`
+`v_pagamento`, `v_chave_registro`, `v_desvio_liquido` e `v_folha_conjunto` vivem em
+`etl/views.py` (sessão única + lock + spill em `data/tmp/duckdb`), e não em `db/` como a
+arquitetura previa. Motivo: evitar dependência circular entre `etl` e `db` na primeira entrega.
+Mover depois exige ajuste de imports e nenhum consumidor externo usa as views hoje.
