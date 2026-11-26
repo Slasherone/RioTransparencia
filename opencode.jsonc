@@ -3,13 +3,14 @@
   "default_agent": "orchestrator",
 
   // Regras globais: shell exige aprovação, exceto inspeções Git não destrutivas.
-  // O último padrão correspondente prevalece.
+  // O último padrão correspondente prevalece. Push existe desde D057 e pede
+  // aprovação explícita a cada execução (nunca automático).
   "permissions": [
     { "action": "shell", "resource": "*", "effect": "ask" },
     { "action": "shell", "resource": "git status *", "effect": "allow" },
     { "action": "shell", "resource": "git diff *", "effect": "allow" },
     { "action": "shell", "resource": "git log *", "effect": "allow" },
-    { "action": "shell", "resource": "git push *", "effect": "deny" },
+    { "action": "shell", "resource": "git push *", "effect": "ask" },
     { "action": "external_directory", "resource": "*", "effect": "ask" }
   ]
 }
