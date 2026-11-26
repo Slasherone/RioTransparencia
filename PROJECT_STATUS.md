@@ -4,9 +4,9 @@ Atualizado em: 2026-11-26
 
 ## Fase atual
 
-**Fases 1–3 concluídas** (diagnóstico, coleta e ETL/modelagem).
-**Fase 4 — API analítica: parcial** (metadados prontos; consultas analíticas a construir).
-**Fase 5 — frontend: não iniciada.**
+**Fases 1–4 concluídas** (diagnóstico, coleta, ETL/modelagem e API).
+**Fase 5 — frontend: primeira entrega concluída** (9 telas, offline).
+**Próximo:** módulos analíticos avançados (Fase 6) e operação agendada.
 
 ## Concluído
 
@@ -39,15 +39,28 @@ Atualizado em: 2026-11-26
 - [x] Parquet 507,4 MB; staging 827,0 MB; derivado total ~1,24 GiB.
 - [x] Números do ETL conferem com a inspeção em **70/70** competências (linhas, duplicidades).
 
-### Fase 4 — API (parcial)
-- [x] `/api/health`, `/api/status` (enriquecido), `/api/competencias`, `/api/competencias/{AAAAMM}`,
+### Fase 4 — API
+- [x] Metadados: `/api/health`, `/api/status`, `/api/competencias`, `/api/competencias/{AAAAMM}`,
       `/api/atualizacoes`, `/api/base/resumo`, `/api/qualidade`.
-- [x] SQLite read-only, sem dados pessoais nas respostas, cache de 5 s, `avisos` em vez de 500 (D047).
-- [ ] Consultas analíticas (rankings, séries, concentração, teto, composição) sobre as views do ETL.
+- [x] Analítica (DuckDB): `/api/analytics/resumo`, `serie`, `distribuicao`, `ranking` (porta detalhada, D023),
+      `concentracao` (percentual populacional, D052), `composicao`, `evolucao-tipo`.
+- [x] Envelope de proveniência em todas as rotas analíticas; valores monetários como string decimal.
+- [x] SQLite read-only, cache de 30 s, erros em problem details, `avisos` em vez de 500 (D047).
+- [x] Medido nos 70 arquivos: rotas analíticas em 99–517 ms; agregadas sem nome/matrícula (teste explícito).
+
+### Fase 5 — Frontend (primeira entrega)
+- [x] Design system dark responsivo, navegação por hash, filtros globais (competência + conjunto)
+      persistidos em `sessionStorage` e na URL.
+- [x] Telas: Visão geral, Competências (Tabulator + drawer), Atualizações, Qualidade, Remunerações,
+      Rankings (cartões no celular), Distribuição, Concentração, Composição e Metodologia.
+- [x] ECharts 5.6.1 e Tabulator 6.7.1 vendorizados; **zero requisições externas**; `robots.txt` + `noindex`.
+- [x] Estados de carregamento/vazio/erro, acessibilidade (foco, teclado, ARIA, contraste), avisos de
+      leitura responsável e envelope de proveniência por painel.
+- [x] Testes de guarda: nenhum recurso externo, vendor presente, API serve `/` sem sombrear `/api/*`.
 
 ## Em andamento
 
-- Nada em execução. Próximo bloco: endpoints analíticos (Fase 4) e frontend (Fase 5).
+- Nada em execução. Próximo bloco: Fase 6 (módulos analíticos) e operação agendada.
 
 ## Fatos medidos (evidência em `docs/DATA_SOURCES.md` §5–6)
 
@@ -61,13 +74,14 @@ Atualizado em: 2026-11-26
 
 ## Pendências
 
-- Fase 4: consultas analíticas e envelope de proveniência na API.
-- Fase 5: frontend (ECharts, filtros globais, dark mode, responsividade).
-- Fase 6–9: módulos analíticos, monitoramento/investigações, qualidade documentada, Rio Copilot local.
+- Fase 5 (2ª entrega): telas de perfil individual, série por órgão, exportações, editor de faixas.
+- Fase 6–9: supersalários, anomalias, teto constitucional, perfil individual, monitoramento,
+  investigações/evidências/dossiês, Rio Copilot local.
 - Fase 3 (dívidas): `mapeamento_ua` v001; `v_unidade`/`v_vinculo_competencia`/`v_matricula_competencia`;
   retenção/GC de staging e de builds antigos; bump de `ETL_VERSION` se a rastreabilidade exigir.
 - Operação: agendar coleta diária (`register_schedule.ps1 -Apply`) e ETL incremental diário.
 - Operação: inspeção diária reprocessa 70 arquivos; avaliar inspeção só de novos/alterados.
+- Suíte de UI (Playwright) para navegação, filtros, tabelas, drawer, estados e responsividade.
 - Conteúdo: pedido LAI (dicionário, domínio de `TIPO_FOLHA`, formato de `SIGLA_UA`).
 
 ## Problemas abertos
@@ -78,9 +92,10 @@ Atualizado em: 2026-11-26
 
 ## Testes e qualidade
 
-- `pytest tests`: **143 passando**; `ruff check src tests` limpo.
-- Cobertura: ingestão (catálogo, downloader, inspeção, registry), ETL (T01–T28), API (20), base/health.
+- `pytest tests`: **184 passando**; `ruff check src tests` limpo.
+- Cobertura: ingestão (catálogo, downloader, inspeção, registry), ETL (T01–T28), API (metadados 20 +
+  analítica 38), base/health e guardas do frontend (offline e montagem estática).
 
 ## Decisões recentes
 
-- `docs/DECISION_LOG.md`: D001–D051.
+- `docs/DECISION_LOG.md`: D001–D052.

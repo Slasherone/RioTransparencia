@@ -192,3 +192,13 @@ no ponteiro de `_meta` (para decidir idempotência sem ler o Parquet) e `multipl
 `etl/views.py` (sessão única + lock + spill em `data/tmp/duckdb`), e não em `db/` como a
 arquitetura previa. Motivo: evitar dependência circular entre `etl` e `db` na primeira entrega.
 Mover depois exige ajuste de imports e nenhum consumidor externo usa as views hoje.
+
+## D052 — 2026-11-26 — Concentração é percentual populacional, não top-N de registros
+A primeira implementação devolvia a participação dos **maiores registros individuais** (1, 5 e 10),
+o que não atende ao prompt mestre (§9.8). Correção: `top1_pct`, `top5_pct` e `top10_pct` são a
+participação dos registros com valor bruto ≥ p99, ≥ p95 e ≥ p90, calculada em uma única consulta
+agregada; `maior_registro_pct`, `top5_registros_pct` e `top10_registros_pct` permanecem como
+métricas **separadas** para o gráfico de maiores pagamentos. O contrato expõe `base="registros"`,
+`rotulo_semantica`, `n` e `n_registros_top1/5/10`, porque empates no limiar entram inteiros.
+202610 (`folha_mensal`): 6,00% / 17,47% / 27,18% (antes 0,015% / 0,069% / 0,131%). A unidade é
+registro de pagamento, nunca pessoa.
