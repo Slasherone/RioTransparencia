@@ -1,5 +1,5 @@
 import { api } from '../api.js';
-import { routeHref } from '../state.js';
+import { areaApiValue, areaChipHtml, areaInfo, routeHref } from '../state.js';
 import {
   createAsyncPanel,
   filterContext,
@@ -39,6 +39,8 @@ export function render(ctx) {
   const { el, filters } = ctx;
   const competencia = filters?.competencia ?? '';
   const conjunto = filters?.conjunto ?? 'folha_mensal@1';
+  const area = areaApiValue(filters?.area);
+  const areaSelecionada = areaInfo(filters?.area);
 
   el.innerHTML = pageHeader({
     eyebrow: 'Análise',
@@ -46,7 +48,15 @@ export function render(ctx) {
     description: 'Maiores ou menores valores brutos do conjunto selecionado. A posição é uma ordenação descritiva: não classifica conduta nem comprova irregularidade.',
     iconName: 'trophy',
     actions: `<a class="btn btn-sm" href="${routeHref('metodologia')}" data-nav>${icon('book', 'icon icon-sm')} Metodologia</a>`,
-  }) + filterContext(filters, { note: 'Ranking é ordenação por valor bruto, não conclusão. Valores elevados podem ter explicações legítimas.' });
+  }) + filterContext(filters, {
+    extra: areaChipHtml(filters?.area),
+    note: 'Ranking é ordenação por valor bruto, não conclusão. Valores elevados podem ter explicações legítimas.',
+  }) + `<div class="callout callout-neutral" style="margin-bottom:14px">
+      ${icon('info', 'icon icon-sm')}
+      <span>${area
+    ? `Ranking restrito ao recorte de área <strong>${escapeHtml(areaSelecionada.label)}</strong>${areaSelecionada.inferida ? ' — inclui classificação inferida (S/E)' : ''}.`
+    : 'Ranking sobre todas as áreas da Prefeitura.'}</span>
+    </div>`;
 
   if (!competencia) {
     el.innerHTML += `<section class="panel"><div class="empty-state">
@@ -101,7 +111,7 @@ export function render(ctx) {
       delay: 1000,
       unavailableOn404: true,
       loadingText: 'Consultando ranking…',
-      load: () => api.getAnalyticsRanking({ competencia, conjunto, limite, ordem }),
+      load: () => api.getAnalyticsRanking({ competencia, conjunto, limite, ordem, area }),
       render: (target, data) => {
         destroyTable(table);
         table = null;

@@ -59,15 +59,20 @@ Atualizado em: 2026-11-26
 - [x] Testes de guarda: nenhum recurso externo, vendor presente, API serve `/` sem sombrear `/api/*`.
 
 ### Fase 6 — Módulos analíticos (primeira entrega)
-- [x] `analytics/`: `teto_municipal@1` por vigência (2026 marcado presumido) e IQR/z-score como funções puras.
-- [x] API: `/analytics/supersalarios`, `/anomalias` (+ registros detalhados), `/teto`, `/perfil` (portas detalhadas D023).
+- [x] `analytics/`: `teto_municipal@1` por vigência (2026 marcado presumido), IQR/z-score puros e
+      `mapeamento_ua@1` para `SIGLA_UA` (confiança, inferência sinalizada e evidência).
+- [x] API: `/analytics/supersalarios`, `/anomalias` (+ registros detalhados), `/teto`, `/perfil` (portas D023),
+      `/analytics/orgaos` e `/analytics/evolucao-orgao`, além do filtro `area=` em resumo/serie/ranking/supersalários.
 - [x] Teto 202610 `folha_mensal`: **759 acima**, **344 com desconto excedente**, 297 na interseção — conferido no DuckDB.
 - [x] Evidência de que a base do teto não é o bruto: 462 acima **sem** desconto e 47 com desconto **abaixo** do teto (D055, §6.4).
 - [x] Anomalias 202610: IQR 4.767 (4,77%) e z-score 3 1.727 (1,73%), duas caudas, outlier ≠ irregularidade (D056).
 - [x] Sessão DuckDB resiliente: `close` idempotente, reabertura + retry único, 503 com `avisos` em falha dupla.
-- [x] Telas `#/supersalarios`, `#/anomalias`, `#/teto`, `#/perfil`; porta detalhada de anomalias só sob clique.
-- [x] Perfil: matrícula não vai para a URL; busca valida zeros à esquerda; 404 tratado; série e vínculos separados.
-- [x] Metodologia atualizada (teto por vigência, métodos de anomalia, faixas analíticas, limites de identificação).
+- [x] Mapeamento medido: Saúde 23,75% da base (15,5% alta + 8,2% inferida), Educação 51,95%,
+      Não classificado 6,29% (3.983 unidades sem evidência) — §6.5.
+- [x] Em `202610/folha_mensal`: Saúde 27.184 registros (27,23%) e R$ 163,7 mi; não classificado 8.718 (8,73%).
+- [x] Telas `#/supersalarios`, `#/anomalias`, `#/teto`, `#/perfil` e `#/orgaos`; seletor inicial
+      "Prefeitura inteira × Saúde"; filtro de área com badge de inferência e explicação quando inativo.
+- [x] Metodologia atualizada (teto por vigência, métodos de anomalia, faixas analíticas, mapeamento próprio).
 
 ## Em andamento
 
@@ -85,14 +90,12 @@ Atualizado em: 2026-11-26
 
 ## Pendências
 
-- Fase 6 (2ª entrega): recorte por órgão/secretaria (depende do `mapeamento_ua` v001, D053), comparação
-  por grupos semelhantes, linha do tempo funcional e detecção de variações abruptas.
+- Fase 6 (2ª entrega): comparação por grupos semelhantes, linha do tempo funcional e variações abruptas.
 - Fase 7–9: monitoramento/favoritos, investigações com evidências e dossiês, Rio Copilot local.
 - Fase 5: exportações CSV/Excel/PDF; editor de faixas; suíte Playwright no repositório.
-- Fase 3 (dívidas): `mapeamento_ua` v001; `v_unidade`/`v_vinculo_competencia`/`v_matricula_competencia`;
-  retenção/GC de staging e de builds antigos.
+- Fase 3 (dívidas): `v_unidade`/`v_vinculo_competencia`/`v_matricula_competencia`; retenção/GC de staging e builds.
 - Operação: agendamento **não configurado por decisão do usuário** (D054) e inspeção incremental pendente.
-- Conteúdo: pedido LAI (dicionário, domínio de `TIPO_FOLHA`, árvore de UAs do SICI).
+- Conteúdo: pedido LAI (dicionário, domínio de `TIPO_FOLHA`, árvore de UAs do SICI) — resolveria os 226 prefixos.
 
 ## Problemas abertos
 
@@ -102,7 +105,7 @@ Atualizado em: 2026-11-26
 
 ## Testes e qualidade
 
-- `pytest tests`: **273 passando**; `ruff check src tests` limpo.
+- `pytest tests`: **305 passando**; `ruff check src tests` limpo.
 - Cobertura: ingestão, ETL (T01–T28), API de metadados, analítica (resumo a perfil), recuperação de
   sessão DuckDB, base/health e guardas do frontend (offline e montagem estática).
 - UI: validação assistida em 320/768/1440 px; sem suíte Playwright versionada.

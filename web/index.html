@@ -86,6 +86,14 @@
             <select id="filtro-conjunto" aria-describedby="filtro-conjunto-help"></select>
             <span id="filtro-conjunto-help" class="sr-only">Conjunto nomeado e versionado que define quais tipos de folha entram no cálculo.</span>
           </div>
+          <div class="field field-area">
+            <label for="filtro-area">Área</label>
+            <select id="filtro-area" aria-describedby="filtro-area-help" disabled>
+              <option value="todas">Todas as áreas</option>
+            </select>
+            <span id="filtro-area-help" class="field-help" aria-live="polite">Disponível para os módulos de remuneração, ranking e supersalários.</span>
+            <span id="filtro-area-badge" class="area-badge-slot"></span>
+          </div>
           <button id="filtro-reset" class="btn btn-ghost btn-sm" type="button">
             <svg class="icon icon-sm" aria-hidden="true"><use href="#i-refresh"></use></svg>
             Restaurar padrão

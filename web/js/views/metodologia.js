@@ -159,7 +159,41 @@ export function render(ctx) {
         </div>`).join('')}
       </div>
 
-      <h2>6. Proveniência e reprodutibilidade</h2>
+      <h2>6. Mapeamento de unidades (SIGLA_UA) por área</h2>
+      <p><code>SIGLA_UA</code> <strong>não usa as siglas oficiais do SICI</strong>: é um vocabulário do sistema de folha, com 226 prefixos e 9.139 unidades, sem dicionário público. O agrupamento por área é um <strong>mapeamento nosso</strong>, versionado como <span class="mono">mapeamento_ua@1</span>, por prefixo, com confiança (<code>alta</code>, <code>media</code>, <code>baixa</code>) e base declarada (rótulo do órgão, árvore pública, SICI, decreto ou inferência). Ele não é classificação oficial.</p>
+      <div class="table-wrap" style="margin:12px 0;border:1px solid var(--line-soft);border-radius:10px">
+        <table class="data-table">
+          <thead><tr><th scope="col">Área</th><th scope="col" class="num">Linhas</th><th scope="col" class="num">%</th><th scope="col">Composição</th></tr></thead>
+          <tbody>
+            <tr><td class="strong">Educação</td><td class="num">8.989.110</td><td class="num">51,95%</td><td class="cell-wrap" style="color:var(--text-mute)"><code>E</code> (27,23%, <strong>inferida</strong>) + <code>FUNPREVI (SME)</code> (24,71%, alta)</td></tr>
+            <tr><td class="strong">Saúde</td><td class="num">4.109.030</td><td class="num">23,75%</td><td class="cell-wrap" style="color:var(--text-mute)"><code>RS</code> 8,67% + <code>S</code> 8,21% (<strong>inferida</strong>) + <code>FUNPREVI (SMS)</code> 6,19% + <code>SMS</code> 0,68%</td></tr>
+            <tr><td class="strong">Outros</td><td class="num">2.017.620</td><td class="num">11,66%</td><td class="cell-wrap" style="color:var(--text-mute)">empresas e fundações (<code>COMLURB</code>, <code>CET-RIO</code>, <code>RIOLUZ</code>…)</td></tr>
+            <tr><td class="strong">Administração</td><td class="num">1.100.704</td><td class="num">6,36%</td><td class="cell-wrap" style="color:var(--text-mute)"><code>PG</code>, <code>GM</code>, <code>PREVI-RIO</code>, <code>IPLANRIO</code>, <code>PCRJ</code>…</td></tr>
+            <tr><td class="strong">Não classificado</td><td class="num">1.088.163</td><td class="num">6,29%</td><td class="cell-wrap" style="color:var(--text-mute)">3.983 unidades sem evidência (<code>AS</code>, <code>SC</code>, <code>CVL</code>, códigos curtos)</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>Por confiança, na base inteira: <strong>alta 57,27%</strong>, média 1,00%, baixa 41,73% — quase toda a baixa é inferência de <code>E</code>/<code>S</code> (35,44%) mais o não mapeado (6,29%). Os percentuais são calculados sobre <strong>registros</strong>, não sobre unidades nem pessoas.</p>
+      <div class="limit-grid">
+        <div class="limit-card">
+          <h3>${icon('alert', 'icon icon-sm')} Saúde não é um fato oficial</h3>
+          <p>O recorte “Saúde” existe e é útil (23,75% das linhas), mas <strong>15,54 pontos são de confiança alta</strong> e <strong>8,21 são inferência</strong> de prefixo. A interface sinaliza isso no próprio filtro e na tabela — nunca apresenta “Saúde” como classificação da fonte.</p>
+        </div>
+        <div class="limit-card">
+          <h3>${icon('alert', 'icon icon-sm')} Não classificado é explícito</h3>
+          <p>6,29% dos registros (1.088.163 linhas, 3.983 unidades) não têm evidência suficiente. Eles permanecem visíveis como “Não classificado”; a interface não os redistribui por palpite nem os esconde.</p>
+        </div>
+        <div class="limit-card">
+          <h3>${icon('alert', 'icon icon-sm')} Lotação, não força de trabalho</h3>
+          <p><code>SIGLA_UA</code> mede <strong>lotação em unidade administrativa</strong>, não o quadro efetivo do órgão. A estrutura mudou ao menos três vezes no período coberto. Comparações entre áreas exigem essa ressalva.</p>
+        </div>
+        <div class="limit-card">
+          <h3>${icon('alert', 'icon icon-sm')} Como a UI sinaliza</h3>
+          <p>O filtro global de área mostra “inclui classificação inferida (S/E)” em Saúde e Educação; a tela <strong>Órgãos e áreas</strong> publica a cobertura, a confiança e a marca <strong>inferida</strong> em cada linha; o envelope de toda resposta declara <span class="mono">mapeamento</span>.</p>
+        </div>
+      </div>
+
+      <h2>7. Proveniência e reprodutibilidade</h2>
       <ul>
         <li>Arquivos brutos imutáveis, organizados por ano/mês; versões anteriores preservadas em <code>versions/</code>.</li>
         <li>SHA-256 registrado por arquivo e ligado ao build analítico; a identidade do registro é <code>(competência, SHA-256, linha de origem)</code>.</li>
@@ -168,10 +202,10 @@ export function render(ctx) {
         <li>Filtros ficam na URL: uma tela pode ser reproduzida e citada em uma investigação.</li>
       </ul>
 
-      <h2>7. Privacidade</h2>
+      <h2>8. Privacidade</h2>
       <p>O processamento é local. Nenhum nome, matrícula, valor individual ou contracheque é enviado a serviços externos, telemetria ou fontes de imagem. Rankings e detalhes individualizados são exibidos sob demanda, apenas neste navegador, e não alimentam logs.</p>
 
-      <h2>8. Supersalários são faixas analíticas</h2>
+      <h2>9. Supersalários são faixas analíticas</h2>
       <p>O módulo de <strong>Supersalários</strong> usa pisos inclusivos de <strong>R$ 20 mil, R$ 30 mil, R$ 40 mil e R$ 50 mil</strong> sobre o valor bruto. Essas faixas são <strong>filtros analíticos definidos para exploração</strong> (prompt mestre §9.3), não limites jurídicos, não o teto constitucional e não um juízo sobre a remuneração.</p>
       <ul>
         <li>As faixas são <strong>cumulativas</strong>: um registro acima de R$ 50 mil também aparece nas faixas de R$ 20/30/40 mil. As contagens não devem ser somadas.</li>
@@ -180,7 +214,7 @@ export function render(ctx) {
         <li>“Matrículas distintas” conta identificadores, não pessoas: a mesma pessoa pode ter mais de uma matrícula, e múltiplos vínculos não são consolidados.</li>
       </ul>
 
-      <h2>9. Métodos de anomalia</h2>
+      <h2>10. Métodos de anomalia</h2>
       <p>O módulo de <strong>Anomalias</strong> oferece dois métodos complementares sobre o valor bruto da competência e do conjunto declarado. O método e o limiar ficam visíveis e são refletidos na URL.</p>
       <div class="table-wrap" style="margin:12px 0;border:1px solid var(--line-soft);border-radius:10px">
         <table class="data-table">
@@ -203,7 +237,7 @@ export function render(ctx) {
       </div>
       <p><strong>Outlier é um sinal estatístico, não uma irregularidade.</strong> A marcação não avalia vínculo, jornada, acúmulos legais, cargo ou composição remuneratória — campos que a fonte não entrega. As duas caudas são contadas separadamente; faixas de valor no painel são recortes analíticos fixos, não o critério de outlier.</p>
 
-      <h2>10. Teto constitucional por vigência</h2>
+      <h2>11. Teto constitucional por vigência</h2>
       <p>A regra aplicável aos Municípios é o <strong>subsídio do Prefeito</strong> (CF/1988 art. 37, XI, redação da EC 41/2003) — não o subsídio de desembargador nem, diretamente, o do STF. O teto é aplicado por <strong>tabela de vigência</strong>, conforme a competência, nunca como valor único para todo o histórico.</p>
       <div class="table-wrap" style="margin:12px 0;border:1px solid var(--line-soft);border-radius:10px">
         <table class="data-table">
@@ -219,7 +253,7 @@ export function render(ctx) {
       </div>
       <p>A base da comparação é <code>valor_bruto</code>. A fonte <strong>não informa quais parcelas entram no teto</strong>; por isso a classificação é <strong>indicativa e nunca conclusão jurídica</strong>. <code>DESCONTOS EXCEDENTE DE TETO</code> é um desconto reportado pela fonte, não o limite legal. As categorias “acima do teto” e “com desconto excedente” podem se sobrepor; “dentro” é o complemento. Valores de 2026 são presumidos, com confiança média (<code>docs/REFERENCIAS_EXTERNAS.md</code> §2).</p>
 
-      <h2>11. Perfil individual e limite de identificação por matrícula</h2>
+      <h2>12. Perfil individual e limite de identificação por matrícula</h2>
       <p>O módulo de <strong>Perfil individual</strong> é uma <strong>porta detalhada</strong> (D023): recebe uma matrícula exata e devolve histórico, vínculos observados, resumo e posição por registro. Ele não identifica uma pessoa de forma única e não consolida vínculos.</p>
       <ul>
         <li>A matrícula é <strong>texto</strong>: zeros à esquerda são preservados e nunca há conversão para inteiro (D044).</li>
@@ -230,8 +264,8 @@ export function render(ctx) {
         <li>Bruto e líquido são valores oficiais independentes; a soma dos descontos não reproduz necessariamente o líquido (D048).</li>
       </ul>
 
-      <h2>12. Referências internas</h2>
-      <p><code>docs/DATA_SOURCES.md</code> §6 (grão, chave, identidade contábil, normalização) · <code>docs/DECISION_LOG.md</code> D023, D042, D046, D048, D049 · <code>docs/REFERENCIAS_EXTERNAS.md</code> §2 (teto) · <code>docs/ARCHITECTURE.md</code> §12 · <code>docs/DATA_MODEL.md</code>. Esta página reproduz apenas agregados; nenhuma linha individual é citada.</p>
+      <h2>13. Referências internas</h2>
+      <p><code>docs/DATA_SOURCES.md</code> §6 (grão, chave, identidade contábil, normalização, cobertura do mapeamento) · <code>docs/DECISION_LOG.md</code> D023, D042, D046, D048, D049, D053 · <code>docs/REFERENCIAS_EXTERNAS.md</code> §2 (teto) e §4 (mapeamento) · <code>docs/ARCHITECTURE.md</code> §12 · <code>docs/DATA_MODEL.md</code>. Esta página reproduz apenas agregados; nenhuma linha individual é citada.</p>
     </article>
 
     <aside>

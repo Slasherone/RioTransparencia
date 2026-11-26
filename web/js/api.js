@@ -131,14 +131,14 @@ export const api = {
   getQualidade: () => request('/qualidade'),
 
   // Contratos analíticos (podem ainda não estar publicados pelo backend).
-  getAnalyticsResumo: ({ competencia, conjunto }) =>
-    request('/analytics/resumo', { params: { competencia, conjunto } }),
-  getAnalyticsSerie: ({ conjunto, metrica, de, ate }) =>
-    request('/analytics/serie', { params: { conjunto, metrica, de, ate } }),
+  getAnalyticsResumo: ({ competencia, conjunto, area }) =>
+    request('/analytics/resumo', { params: { competencia, conjunto, area } }),
+  getAnalyticsSerie: ({ conjunto, metrica, de, ate, area }) =>
+    request('/analytics/serie', { params: { conjunto, metrica, de, ate, area } }),
   getAnalyticsDistribuicao: ({ competencia, conjunto, faixas }) =>
     request('/analytics/distribuicao', { params: { competencia, conjunto, faixas } }),
-  getAnalyticsRanking: ({ competencia, conjunto, limite, ordem }) =>
-    request('/analytics/ranking', { params: { competencia, conjunto, limite, ordem } }),
+  getAnalyticsRanking: ({ competencia, conjunto, limite, ordem, area }) =>
+    request('/analytics/ranking', { params: { competencia, conjunto, limite, ordem, area } }),
   getAnalyticsConcentracao: ({ competencia, conjunto }) =>
     request('/analytics/concentracao', { params: { competencia, conjunto } }),
   getAnalyticsComposicao: ({ competencia }) =>
@@ -146,9 +146,15 @@ export const api = {
   getAnalyticsEvolucaoTipo: ({ de, ate, tipos, metrica }) =>
     request('/analytics/evolucao-tipo', { params: { de, ate, tipos, metrica } }),
 
+  // Recorte por órgão/área (mapeamento_ua@1, D053).
+  getAnalyticsOrgaos: ({ competencia, conjunto }) =>
+    request('/analytics/orgaos', { params: { competencia, conjunto } }),
+  getAnalyticsEvolucaoOrgao: ({ de, ate, conjunto, metrica, orgaos }) =>
+    request('/analytics/evolucao-orgao', { params: { de, ate, conjunto, metrica, orgaos } }),
+
   // Fase 6 — supersalários, anomalias, teto e perfil (D023/D046).
-  getAnalyticsSupersalarios: ({ competencia, conjunto, faixas }) =>
-    request('/analytics/supersalarios', { params: { competencia, conjunto, faixas } }),
+  getAnalyticsSupersalarios: ({ competencia, conjunto, faixas, area }) =>
+    request('/analytics/supersalarios', { params: { competencia, conjunto, faixas, area } }),
   getAnalyticsAnomalias: ({ competencia, conjunto, metodo, limiar }) =>
     request('/analytics/anomalias', { params: { competencia, conjunto, metodo, limiar } }),
   getAnalyticsAnomaliasRegistros: ({ competencia, conjunto, metodo, limiar, limite }) =>

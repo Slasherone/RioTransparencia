@@ -2,10 +2,14 @@ import { api } from './api.js';
 import {
   activeFilterChips,
   applyFiltersFromParams,
+  AREAS,
+  areaInfo,
+  areaNoticeHtml,
   CONJUNTOS,
   getFilters,
   resetFilters,
   routeHref,
+  routeSupportsArea,
   setFilters,
   subscribeFilters,
   syncUrl,
@@ -51,6 +55,13 @@ const ROUTES = {
     icon: 'wallet',
     beta: true,
     load: () => import('./views/remuneracoes.js'),
+  },
+  orgaos: {
+    label: 'Órgãos e áreas',
+    group: 'Análise',
+    icon: 'layers',
+    beta: true,
+    load: () => import('./views/orgaos.js'),
   },
   rankings: {
     label: 'Rankings',
@@ -122,6 +133,7 @@ const NAV_GROUPS = [
     label: 'Análise',
     items: [
       'remuneracoes',
+      'orgaos',
       'rankings',
       'distribuicao',
       'concentracao',
@@ -145,6 +157,9 @@ const crumbPage = document.getElementById('crumb-page');
 const crumbGroup = document.querySelector('.crumb-group');
 const competenciaSelect = document.getElementById('filtro-competencia');
 const conjuntoSelect = document.getElementById('filtro-conjunto');
+const areaSelect = document.getElementById('filtro-area');
+const areaHelp = document.getElementById('filtro-area-help');
+const areaBadgeSlot = document.getElementById('filtro-area-badge');
 const resetButton = document.getElementById('filtro-reset');
 const activeFiltersEl = document.getElementById('active-filters');
 
@@ -172,6 +187,7 @@ function currentExtraQuery() {
   const extra = new URLSearchParams(params);
   extra.delete('competencia');
   extra.delete('conjunto');
+  extra.delete('area');
   return extra.toString();
 }
 
@@ -289,10 +305,53 @@ function buildCompetenciaOptions() {
   competenciaSelect.disabled = false;
 }
 
+function buildAreaOptions() {
+  if (!areaSelect) return;
+  areaSelect.innerHTML = AREAS.map((area) => {
+    const suffix = area.inferida ? ' (inclui inferência)' : '';
+    return `<option value="${area.id}" title="${escapeHtml(area.nota ?? area.label)}">${escapeHtml(area.label + suffix)}</option>`;
+  }).join('');
+}
+
+/**
+ * Habilita o seletor apenas onde o recorte de área é efetivamente consultado.
+ * Nas demais telas o valor permanece visível, porém desabilitado e explicado.
+ */
+function syncAreaControl(route = currentRouteId()) {
+  if (!areaSelect) return;
+  const filters = getFilters();
+  const info = areaInfo(filters.area);
+  const supported = routeSupportsArea(route);
+  areaSelect.value = filters.area;
+  areaSelect.disabled = !supported;
+  areaSelect.setAttribute('aria-disabled', String(!supported));
+
+  if (areaHelp) {
+    if (supported) {
+      areaHelp.textContent = info.id === 'todas'
+        ? 'Disponível para os módulos de remuneração, ranking, supersalários e visão geral.'
+        : `${info.nota ?? 'Recorte definido pelo mapeamento_ua@1.'} Aplicado apenas onde o endpoint aceita área.`;
+      areaHelp.classList.remove('field-help-muted');
+    } else {
+      const extra = route === 'orgaos'
+        ? ' A tela Órgãos e áreas já apresenta o detalhamento de todas as áreas.'
+        : '';
+      areaHelp.textContent = `Não se aplica a esta tela: disponível para os módulos de remuneração, ranking e supersalários.${extra}`;
+      areaHelp.classList.add('field-help-muted');
+    }
+  }
+
+  if (areaBadgeSlot) {
+    const notice = supported ? areaNoticeHtml(filters.area) : '';
+    areaBadgeSlot.innerHTML = notice;
+  }
+}
+
 function syncFilterUi() {
   const filters = getFilters();
   if (competenciaSelect && filters.competencia) competenciaSelect.value = filters.competencia;
   if (conjuntoSelect) conjuntoSelect.value = filters.conjunto;
+  syncAreaControl();
   if (activeFiltersEl) activeFiltersEl.innerHTML = activeFilterChips({ removable: false });
 }
 
@@ -522,6 +581,18 @@ function bindEvents() {
     applyFilterChange({ conjunto: value }, { message: `Conjunto aplicado: ${label}` });
   });
 
+  areaSelect?.addEventListener('change', (event) => {
+    if (!routeSupportsArea(currentRouteId())) {
+      syncFilterUi();
+      return;
+    }
+    const info = areaInfo(event.target.value);
+    applyFilterChange(
+      { area: info.id },
+      { message: info.id === 'todas' ? 'Área: todas as áreas.' : `Área aplicada: ${info.label}.` },
+    );
+  });
+
   resetButton?.addEventListener('click', () => {
     const latest = latestCompetencia();
     resetFilters({ competencia: latest });
@@ -544,6 +615,7 @@ function bindEvents() {
 async function init() {
   buildNav();
   buildConjuntoOptions();
+  buildAreaOptions();
   bindEvents();
 
   applyFiltersFromParams(parseHash().params);

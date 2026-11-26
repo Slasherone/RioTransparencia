@@ -97,6 +97,14 @@ const AVISO_PATTERNS = [
   [/^conjunto_sem_registros:(.+)$/, (m) => `O conjunto ${m[1]} não possui registros nesta competência.`],
   [/^sem_recorrencia_acima_da_faixa_base:(.+)$/, (m) => `Nenhuma matrícula acima da faixa base ${m[1]} na série do conjunto.`],
   [/^sem_faixas_retornadas$/, () => 'A API não retornou faixas para este recorte.'],
+  [/^area_inclui_classificacao_inferida$/, () => 'O recorte de área inclui classificação inferida de SIGLA_UA (prefixos S/E). Não é classificação oficial.'],
+  [/^area_nao_classificado$/, () => 'O recorte “Não classificado” reúne unidades sem evidência documental; não é uma área oficial.'],
+  [/^orgaos_incluem_inferencia$/, () => 'A lista de órgãos inclui classificação inferida de SIGLA_UA, sinalizada por órgão.'],
+  [/^mapeamento_proprio_nao_oficial$/, () => 'O mapeamento de SIGLA_UA é próprio (mapeamento_ua@1), não oficial. SIGLA_UA mede lotação em UA, não força de trabalho.'],
+  [/^nao_mapeado_registros:(\d+)$/, (m) => `${nInt(m[1])} ${Number(m[1]) === 1 ? 'registro sem unidade mapeada' : 'registros sem unidade mapeada'}; eles aparecem como “Não classificado”, sem redistribuição.`],
+  [/^classificacao_inferida_registros:(\d+)$/, (m) => `${nInt(m[1])} ${Number(m[1]) === 1 ? 'registro depende' : 'registros dependem'} de classificação inferida (prefixos E/S), sinalizada na interface.`],
+  [/^orgao_sem_dados:(.+)$/, (m) => `O órgão ${m[1]} não possui dados no período; nenhum zero foi inventado.`],
+  [/^orgao_desconhecido:(.+)$/, (m) => `O identificador de órgão ${m[1]} não pertence ao mapeamento_ua@1.`],
 ];
 
 /** Traduz códigos de aviso conhecidos da API sem esconder o código original. */
@@ -286,6 +294,9 @@ export function createAsyncPanel(target, options) {
 const ENVELOPE_HINTS = [
   ['conjunto_folha', 'Conjunto de folha'],
   ['conjunto', 'Conjunto de folha'],
+  ['competencia', 'Competência'],
+  ['area', 'Área'],
+  ['mapeamento', 'Mapeamento'],
   ['competencias', 'Competências'],
   ['fontes', 'Arquivos de origem'],
   ['etl_run_ids', 'Builds do ETL'],
@@ -293,6 +304,16 @@ const ENVELOPE_HINTS = [
   ['correcao', 'Correção monetária'],
   ['gerado_em', 'Gerado em'],
 ];
+
+function envelopeValue(key, value) {
+  if ((key === 'mapeamento' || key === 'conjunto_folha' || key === 'conjunto') && value && typeof value === 'object') {
+    const id = value.id ?? value.mapeamento ?? '';
+    const versao = value.versao ?? value.version ?? '';
+    if (id) return `${id}${versao ? `@${versao}` : ''}`;
+  }
+  if (typeof value === 'object') return JSON.stringify(value);
+  return String(value);
+}
 
 /** Affordance "fonte e metodologia" com envelope de proveniência. */
 export function provenanceDetails(envelope, avisos = [], { title = 'Fonte e metodologia' } = {}) {
@@ -311,11 +332,16 @@ export function provenanceDetails(envelope, avisos = [], { title = 'Fonte e meto
   }
 
   if (hasEnvelope) {
+    const resolved = { ...envelope };
+    if (resolved.area === undefined && envelope.filtros && typeof envelope.filtros === 'object') {
+      resolved.area = envelope.filtros.area;
+      resolved.mapeamento = envelope.filtros.mapeamento;
+    }
     const known = ENVELOPE_HINTS
-      .filter(([key]) => envelope[key] !== undefined && envelope[key] !== null)
+      .filter(([key]) => resolved[key] !== undefined && resolved[key] !== null)
       .map(([key, label]) => {
-        const value = envelope[key];
-        const display = typeof value === 'object' ? JSON.stringify(value) : String(value);
+        const value = resolved[key];
+        const display = envelopeValue(key, value);
         return `<li><strong>${escapeHtml(label)}:</strong> ${escapeHtml(truncate(display, 220))}</li>`;
       });
     if (known.length) {

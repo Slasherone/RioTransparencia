@@ -1,5 +1,5 @@
 import { api } from '../api.js';
-import { routeHref } from '../state.js';
+import { areaApiValue, areaChipHtml, areaInfo, routeHref } from '../state.js';
 import {
   createAsyncPanel,
   filterContext,
@@ -22,6 +22,8 @@ export function render(ctx) {
   const { el, filters } = ctx;
   const competencia = filters?.competencia ?? '';
   const conjunto = filters?.conjunto ?? 'folha_mensal@1';
+  const area = areaApiValue(filters?.area);
+  const areaSelecionada = areaInfo(filters?.area);
 
   el.innerHTML = pageHeader({
     eyebrow: 'Análise',
@@ -31,8 +33,14 @@ export function render(ctx) {
     actions: `<a class="btn btn-sm" href="${routeHref('anomalias')}" data-nav>${icon('activity', 'icon icon-sm')} Anomalias</a>
       <a class="btn btn-sm" href="${routeHref('metodologia')}" data-nav>${icon('book', 'icon icon-sm')} Metodologia</a>`,
   }) + filterContext(filters, {
+    extra: areaChipHtml(filters?.area),
     note: 'Faixas cumulativas: quem está acima de R$ 50 mil também está acima de R$ 20/30/40 mil. Não some as faixas.',
-  });
+  }) + `<div class="callout callout-neutral" style="margin-bottom:14px">
+      ${icon('info', 'icon icon-sm')}
+      <span>${area
+    ? `Recorte de área <strong>${escapeHtml(areaSelecionada.label)}</strong>${areaSelecionada.inferida ? ' — inclui classificação inferida (S/E)' : ''}, aplicado pelo backend nas faixas e na recorrência.`
+    : 'Todas as áreas da Prefeitura.'}</span>
+    </div>`;
 
   if (!competencia) {
     el.innerHTML += `<section class="panel"><div class="empty-state">
@@ -54,7 +62,7 @@ export function render(ctx) {
     delay: 1000,
     unavailableOn404: true,
     loadingText: 'Consultando faixas de valor e recorrência…',
-    load: () => api.getAnalyticsSupersalarios({ competencia, conjunto, faixas: FAIXAS_PADRAO }),
+    load: () => api.getAnalyticsSupersalarios({ competencia, conjunto, faixas: FAIXAS_PADRAO, area }),
     render: (target, data) => {
       chartTipo?.dispose();
       chartTipo = null;

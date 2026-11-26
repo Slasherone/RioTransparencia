@@ -1,5 +1,12 @@
 import { api } from '../api.js';
-import { routeHref } from '../state.js';
+import {
+  areaApiValue,
+  areaInfo,
+  areaNoticeHtml,
+  getFilters,
+  routeHref,
+  setFilters,
+} from '../state.js';
 import {
   avisosHtml,
   badgeHttp,
@@ -8,8 +15,10 @@ import {
   icon,
   kpi,
   pageHeader,
+  provenanceDetails,
+  showToast,
 } from '../ui.js';
-import { dateTime, bytes, competenciaLabel, competenciaRange, escapeHtml, nInt, pct } from '../utils.js';
+import { dateTime, bytes, competenciaLabel, competenciaRange, escapeHtml, money, nInt, pct } from '../utils.js';
 import { mountChart } from '../components/charts.js';
 
 const SHORTCUTS = [
@@ -30,6 +39,12 @@ const SHORTCUTS = [
     icon: 'wallet',
     title: 'Remunerações',
     desc: 'Totais, médias e percentis por competência e conjunto.',
+  },
+  {
+    route: 'orgaos',
+    icon: 'layers',
+    title: 'Órgãos e áreas',
+    desc: 'Cobertura do mapeamento SIGLA_UA, confiança e evolução.',
   },
   {
     route: 'concentracao',
@@ -107,19 +122,74 @@ function renderEvents(atualizacoes) {
   </div>`;
 }
 
+function areaScopeHtml(filters) {
+  const atual = areaInfo(filters?.area);
+  const saude = atual.id === 'saude';
+  const todas = atual.id === 'todas';
+  const outra = !todas && !saude;
+  return `<section class="panel" style="margin-bottom:14px">
+    <div class="panel-head">
+      <div class="panel-title">${icon('sliders', 'icon icon-sm')} Escopo da análise
+        <span class="panel-sub">define o filtro global de área</span>
+      </div>
+      <span class="badge badge-neutral">${escapeHtml(atual.label)}</span>
+    </div>
+    <div class="panel-body">
+      <div class="area-choice-grid">
+        <button type="button" class="area-choice" data-area-choice="todas" aria-pressed="${todas ? 'true' : 'false'}">
+          <span class="area-choice-top">${icon('grid', 'icon icon-sm')} Prefeitura inteira</span>
+          <span class="area-choice-desc">Todas as unidades e áreas. Base completa da folha para o conjunto selecionado.</span>
+          ${todas ? '<span class="area-choice-flag"><span class="badge badge-ok">selecionado</span></span>' : ''}
+        </button>
+        <button type="button" class="area-choice" data-area-choice="saude" aria-pressed="${saude ? 'true' : 'false'}">
+          <span class="area-choice-top">${icon('activity', 'icon icon-sm')} Saúde</span>
+          <span class="area-choice-desc">Secretaria Municipal de Saúde, Fundação RioSaúde e unidades de saúde classificadas pelo prefixo de SIGLA_UA.</span>
+          ${saude
+    ? `<span class="area-choice-flag">${areaNoticeHtml('saude')}</span>`
+    : '<span class="area-choice-desc" style="color:var(--warn)">Inclui classificação inferida dos prefixos S e FUNPREVI não nominados.</span>'}
+        </button>
+      </div>
+      ${outra ? `<div class="callout callout-neutral area-scope-note">
+        ${icon('info', 'icon icon-sm')}
+        <span>O filtro global está em <strong>${escapeHtml(atual.label)}</strong>. Este atalho alterna apenas entre Prefeitura inteira e Saúde; use o seletor de área na barra de filtros para os demais recortes.</span>
+      </div>` : ''}
+      <div class="callout callout-neutral area-scope-note">
+        ${icon('shield', 'icon icon-sm')}
+        <span>O recorte de Saúde usa o mapeamento próprio <span class="mono">mapeamento_ua@1</span>, não oficial. <code>SIGLA_UA</code> mede lotação em unidade administrativa, não força de trabalho.
+          <a href="${routeHref('orgaos')}" data-nav>Ver cobertura por órgão ${icon('arrow-right', 'icon icon-xs')}</a></span>
+      </div>
+    </div>
+  </section>`;
+}
+
 export function render(ctx) {
-  const { el } = ctx;
+  const { el, filters, navigate } = ctx;
   el.innerHTML = pageHeader({
     eyebrow: 'Panorama da base',
     title: 'Visão geral',
     description: 'Estado da base local, integridade dos arquivos oficiais e atalhos para os módulos de análise. Todos os números vêm da API local em 127.0.0.1.',
     iconName: 'grid',
     actions: `<button type="button" class="btn btn-sm" data-refresh>${icon('refresh', 'icon icon-sm')} Recarregar</button>`,
-  }) + '<div data-region="content"></div>';
+  }) + areaScopeHtml(filters) + '<div data-region="area-resumo"></div><div data-region="content"></div>';
 
   const content = el.querySelector('[data-region="content"]');
+  const areaRegion = el.querySelector('[data-region="area-resumo"]');
   let chartHandle = null;
   let disposePanel = null;
+  let disposeArea = null;
+
+  const applyArea = (next) => {
+    if (getFilters().area === next) {
+      navigate('visao-geral');
+      return;
+    }
+    setFilters({ area: next });
+    navigate('visao-geral');
+  };
+
+  el.querySelectorAll('[data-area-choice]').forEach((button) => {
+    button.addEventListener('click', () => applyArea(button.dataset.areaChoice));
+  });
 
   const load = () => Promise.all([
     api.getBaseResumo(),
@@ -322,6 +392,76 @@ export function render(ctx) {
     });
   };
 
+  const mountAreaResumo = () => {
+    disposeArea?.();
+    disposeArea = null;
+    const area = areaApiValue(filters?.area);
+    const info = areaInfo(filters?.area);
+    if (!area) {
+      areaRegion.innerHTML = '';
+      return;
+    }
+    if (!filters?.competencia) {
+      areaRegion.innerHTML = `<section class="panel" style="margin-bottom:14px"><div class="panel-body">
+        <p class="analytics-note">Selecione uma competência para ver o recorte de ${escapeHtml(info.label)}.</p>
+      </div></section>`;
+      return;
+    }
+    disposeArea = createAsyncPanel(areaRegion, {
+      skeleton: 'cards',
+      delay: 900,
+      unavailableOn404: true,
+      loadingText: `Consultando recorte de ${info.label}…`,
+      load: () => api.getAnalyticsResumo({
+        competencia: filters.competencia,
+        conjunto: filters.conjunto,
+        area,
+      }),
+      render: (target, data) => {
+        const registros = data.registros;
+        target.innerHTML = `<section class="panel" style="margin-bottom:14px">
+          <div class="panel-head">
+            <div class="panel-title">${icon('activity', 'icon icon-sm')} Recorte de área
+              <span class="panel-sub">${escapeHtml(data.area ?? area)} · ${escapeHtml(filters.competencia)}</span>
+            </div>
+            <div class="org-select-hint" style="padding:0;border:0;gap:6px">
+              ${areaNoticeHtml(filters.area) || '<span class="badge badge-neutral">recorte aplicado</span>'}
+            </div>
+          </div>
+          <div class="panel-body">
+            ${avisosHtml(data.avisos)}
+            <div class="grid grid-kpi">
+              ${kpi({
+    label: 'Registros no recorte',
+    iconName: 'layers',
+    value: nInt(registros),
+    sub: 'Linhas de pagamento classificadas na área',
+  })}
+              ${kpi({
+    label: 'Matrículas distintas',
+    iconName: 'users',
+    value: nInt(data.matriculas_distintas),
+    sub: 'Identificadores funcionais distintos',
+  })}
+              ${kpi({
+    label: 'Soma bruta',
+    iconName: 'wallet',
+    value: money(data.soma_bruto),
+    sub: 'Calculada pelo backend para o recorte',
+  })}
+            </div>
+            <div class="callout callout-neutral" style="margin-top:12px">
+              ${icon('info', 'icon icon-sm')}
+              <span>Somente os indicadores deste painel usam o recorte de área. Os cartões de integridade e competências abaixo descrevem a <strong>base local inteira</strong>.
+                ${info.id === 'nao_classificado' ? ' “Não classificado” reúne unidades sem evidência documental — não é uma área oficial.' : ''}</span>
+            </div>
+            <div style="margin-top:10px">${provenanceDetails(data.envelope, data.avisos)}</div>
+          </div>
+        </section>`;
+      },
+    });
+  };
+
   const init = () => {
     disposePanel?.();
     chartHandle?.dispose();
@@ -333,6 +473,7 @@ export function render(ctx) {
       render: renderContent,
       loadingText: 'Lendo resumo da base, competências e coletas…',
     });
+    mountAreaResumo();
   };
 
   el.querySelector('[data-refresh]')?.addEventListener('click', () => {
@@ -344,6 +485,7 @@ export function render(ctx) {
 
   return () => {
     disposePanel?.();
+    disposeArea?.();
     chartHandle?.dispose();
   };
 }

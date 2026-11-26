@@ -1,5 +1,5 @@
 import { api } from '../api.js';
-import { routeHref } from '../state.js';
+import { areaApiValue, areaChipHtml, areaInfo, routeHref } from '../state.js';
 import {
   createAsyncPanel,
   filterContext,
@@ -46,6 +46,11 @@ export function render(ctx) {
   const { el, filters } = ctx;
   const competencia = filters?.competencia ?? '';
   const conjunto = filters?.conjunto ?? 'folha_mensal@1';
+  const area = areaApiValue(filters?.area);
+  const areaSelecionada = areaInfo(filters?.area);
+  const areaNote = area
+    ? `Recorte de área <strong>${escapeHtml(areaSelecionada.label)}</strong>${areaSelecionada.inferida ? ' — inclui classificação inferida (S/E)' : ''}. Aplicado pelo backend no resumo e na série.`
+    : 'Todas as áreas da Prefeitura.';
 
   el.innerHTML = pageHeader({
     eyebrow: 'Análise',
@@ -53,7 +58,13 @@ export function render(ctx) {
     description: 'Totais, médias e percentis calculados pelo backend para a competência e o conjunto selecionados. Valores monetários chegam como texto decimal e são apenas formatados na tela.',
     iconName: 'wallet',
     actions: `<a class="btn btn-sm" href="${routeHref('metodologia')}" data-nav>${icon('book', 'icon icon-sm')} Metodologia</a>`,
-  }) + filterContext(filters, { note: 'Cálculos determinísticos no backend; a interface não soma nem infere valores.' });
+  }) + filterContext(filters, {
+    extra: areaChipHtml(filters?.area),
+    note: 'Cálculos determinísticos no backend; a interface não soma nem infere valores.',
+  }) + `<div class="callout callout-neutral" style="margin-bottom:14px">
+      ${icon('info', 'icon icon-sm')}
+      <span>${areaNote}</span>
+    </div>`;
 
   if (!competencia) {
     el.innerHTML += `<section class="panel"><div class="empty-state">
@@ -126,7 +137,7 @@ export function render(ctx) {
       delay: 1000,
       unavailableOn404: true,
       loadingText: 'Consultando resumo de remunerações…',
-      load: () => api.getAnalyticsResumo({ competencia, conjunto }),
+      load: () => api.getAnalyticsResumo({ competencia, conjunto, area }),
       render: (target, data) => {
         target.innerHTML = `
           <div class="grid grid-kpi">
@@ -190,7 +201,7 @@ export function render(ctx) {
       delay: 1000,
       unavailableOn404: true,
       loadingText: 'Consultando série histórica…',
-      load: () => api.getAnalyticsSerie({ conjunto, metrica, de, ate }),
+      load: () => api.getAnalyticsSerie({ conjunto, metrica, de, ate, area }),
       render: (region, data) => {
         const pontos = Array.isArray(data.pontos) ? data.pontos : [];
         if (!pontos.length) {
