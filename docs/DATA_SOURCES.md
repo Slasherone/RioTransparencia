@@ -375,6 +375,30 @@ inexplicado pela fonte e deve ser exibida como tal.
   Rótulos truncados não devem ser "completados" por inferência; se dois valores
   distintos colidirem após qualquer normalização, o fato precisa ser registrado.
 
+### 6.4 Teto: o que os dados mostram (medido, `folha_mensal`)
+
+Comparando `REMUNERAÇÃO BRUTA` com o teto vigente (`teto_municipal@1`) e a própria
+coluna `DESCONTOS EXCEDENTE DE TETO`:
+
+| Competência | Teto | Bruto acima do teto | `desc_teto` > 0 | `desc_teto` > 0 **com bruto ≤ teto** | Acima do teto **sem** `desc_teto` |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 202111 | 31.914,03 | 699 | 375 | 13 | 337 |
+| 202312 | 33.828,87 | 757 | 379 | 20 | 398 |
+| 202402 | 35.743,71 | 645 | 372 | 36 | 309 |
+| 202610 | 37.658,61 | 759 | 344 | 47 | 462 |
+
+Duas leituras importantes, e nenhuma delas prova irregularidade:
+
+1. Há registros **acima do teto sem qualquer desconto de teto** (462 em 202610). A
+   explicação mais provável é que o limite incida sobre uma base diferente do valor
+   bruto reportado (parcelas excluídas), mas a fonte **não informa** qual base usa.
+2. Há registros **com desconto de teto e bruto abaixo do teto** (47 em 202610), o que
+   reforça a suspeita de base distinta — ou de competência de cálculo diferente da de
+   pagamento.
+
+Consequência (D055): o módulo de teto classifica com três marcas **sobreponíveis** e
+declara o resultado como **indicativo**. Nunca "irregular", nunca "ilegal".
+
 ## 7. Rastreabilidade e armazenamento local
 
 - Arquivo bruto imutável: `data/raw/<yyyy>/<mm>/ArquivoTC<YYYYMM>.csv`.
