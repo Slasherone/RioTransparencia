@@ -105,8 +105,10 @@ def test_inspect_csv_a_colunas(csv_a, tmp_path):
     assert matricula["empty_string_count"] == 1
     assert matricula["unique_count"] == 3  # "", 100001, 100002
     assert matricula["patterns"]["integer"] == 1.0
-    assert matricula["numeric_min"] == 100001
-    assert matricula["numeric_max"] == 100002
+    # extremos de identificador não podem ser publicados (dado pessoal)
+    assert matricula["numeric_min"] is None
+    assert matricula["numeric_max"] is None
+    assert matricula["numeric_extremes_suppressed"] is True
 
     bruto = cols["BRUTO"]
     assert bruto["inferred_type"] == "String"  # decimal BR não é numérico p/ Polars
@@ -221,6 +223,94 @@ def test_scan_structure_conta_linhas_fisicas(csv_a):
     assert estrutura["field_count_distribution"] == {"5": 5}
     assert estrutura["ragged"] is False
     assert estrutura["double_quote_chars"] == 0
+
+
+def test_inspect_nao_publica_extremos_de_identificador_nem_de_dinheiro(tmp_path):
+    """Regressão de privacidade: min/max de matrícula ou de valor não podem ir ao JSON."""
+    linhas = [
+        "NOME;MATRICULA;REMUNERAÇÃO BRUTA",
+        "PESSOA A;987654321;5432,10",
+        "PESSOA B;987654322;6543,21",
+    ]
+    arquivo = _escrever(tmp_path / "extremos.csv", linhas)
+    payload = inspect_csv(arquivo, competencia="202601", tmp_dir=tmp_path)
+
+    serializado = json.dumps(payload, ensure_ascii=False)
+    assert "987654321" not in serializado
+    assert "987654322" not in serializado
+    colunas = {c["name"]: c for c in payload["columns"]}
+    assert colunas["MATRICULA"]["numeric_min"] is None
+    assert colunas["MATRICULA"]["numeric_extremes_suppressed"] is True
+    assert colunas["REMUNERAÇÃO BRUTA"]["numeric_min"] is None
+    assert colunas["REMUNERAÇÃO BRUTA"]["numeric_extremes_suppressed"] is True
+
+
+def test_inspect_sem_cabecalho_nao_usa_primeira_linha_como_nome(tmp_path):
+    """Se a 1ª linha é dado, ela não pode virar nome de coluna no metadata."""
+    arquivo = tmp_path / "sem_cabecalho.csv"
+    arquivo.write_bytes(b"987654321;50,00\n987654322;60,00\n")
+    payload = inspect_csv(arquivo, tmp_dir=tmp_path)
+
+    assert payload["format"]["has_header"] is False
+    assert payload["rows"] == 2
+    assert payload["rows_expected"] == 2
+    assert all(c["name"].startswith("column_") for c in payload["columns"])
+    assert "987654321" not in json.dumps(payload, ensure_ascii=False)
+
+
+def test_inspect_log_nao_contem_valor_de_celula(tmp_path, monkeypatch, caplog):
+    """A mensagem de exceção do Polars pode citar célula; o log só guarda o tipo."""
+    import polars as pl
+
+    from riotransparencia.ingest import inspect_csv as modulo
+
+    sentinela = "SENTINELA_987654321"
+    original = pl.read_csv
+
+    def read_csv_falho(*args, **kwargs):
+        if "infer_schema_length" in kwargs:
+            raise ValueError(f"could not parse value {sentinela}")
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(pl, "read_csv", read_csv_falho)
+    arquivo = _escrever(tmp_path / "log.csv", ["A;B", "1;2"])
+    with caplog.at_level("WARNING"):
+        payload = modulo.inspect_csv(arquivo, tmp_dir=tmp_path)
+
+    assert payload["strict_inference_ok"] is False
+    assert sentinela not in caplog.text
+
+
+def test_save_inspection_preserva_versao_anterior(tmp_path):
+    linhas_v1 = ["A;B", "1;2"]
+    arquivo = _escrever(tmp_path / "v.csv", linhas_v1)
+    payload_v1 = inspect_csv(arquivo, competencia="202601", tmp_dir=tmp_path)
+    metadata = tmp_path / "metadata"
+    save_inspection(payload_v1, metadata)
+
+    linhas_v2 = ["A;B", "1;2", "3;4"]
+    _escrever(arquivo, linhas_v2)
+    payload_v2 = inspect_csv(arquivo, competencia="202601", tmp_dir=tmp_path)
+    save_inspection(payload_v2, metadata)
+
+    arquivada = metadata / f"inspection_202601_{payload_v1['file']['sha256'][:8]}.json"
+    assert arquivada.exists()
+    assert json.loads(arquivada.read_text(encoding="utf-8"))["rows"] == 1
+
+
+def test_decimal_br_plain_cobre_formato_sem_milhar(csv_a, tmp_path):
+    """12345,67 (sem ponto de milhar) é o formato real da fonte."""
+    linhas = ["A;VALOR", "x;12345,67", "y;23456,78"]
+    arquivo = _escrever(tmp_path / "money.csv", linhas)
+    payload = inspect_csv(arquivo, tmp_dir=tmp_path)
+    valor = {c["name"]: c for c in payload["columns"]}["VALOR"]
+    assert valor["patterns"]["decimal_br_plain"] == 1.0
+    assert valor["patterns"]["decimal_br"] == 0.0
+
+    com_milhar = _escrever(tmp_path / "milhar.csv", ["A;VALOR", "x;1.234,56"])
+    payload2 = inspect_csv(com_milhar, tmp_dir=tmp_path)
+    valor2 = {c["name"]: c for c in payload2["columns"]}["VALOR"]
+    assert valor2["patterns"]["decimal_br"] == 1.0
 
 
 def test_compare_inspections(csv_a, csv_b, tmp_path):

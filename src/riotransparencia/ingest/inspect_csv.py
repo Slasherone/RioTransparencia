@@ -47,7 +47,7 @@ from riotransparencia.ingest.downloader import resolve_stored, sha256_file
 
 logger = logging.getLogger(__name__)
 
-INSPECT_VERSION = "1.1.0"
+INSPECT_VERSION = "1.2.0"
 
 ENCODING_CANDIDATES: tuple[tuple[str, str], ...] = (
     ("utf-8", "strict-decode"),
@@ -64,9 +64,25 @@ VALUE_PATTERNS: dict[str, str] = {
     "competencia_yyyymm": r"^\d{6}$",
     "mes_ano": r"^\d{2}/\d{4}$",
     "integer": r"^-?\d+$",
-    "decimal_br": r"^-?\d{1,3}(\.\d{3})*,\d{1,2}$",
+    # decimal com separador de milhar (1.234,56)
+    "decimal_br": r"^-?\d{1,3}(?:\.\d{3})*,\d{1,2}$",
+    # decimal sem separador de milhar (1234,56) — formato da fonte oficial
+    "decimal_br_plain": r"^-?\d+,\d{1,2}$",
     "decimal_us": r"^-?\d+\.\d+$",
 }
+
+#: Padrões que identificam valores de data/competência (únicos cujos valores
+#: distintos podem ser publicados sem risco de reidentificação).
+_DATE_PATTERNS = ("date_br", "date_iso", "competencia_yyyymm", "mes_ano")
+
+#: Nomes de coluna cujos extremos numéricos NUNCA são publicados: identificadores
+#: e dinheiro são dados pessoais (matrícula + valor apontam para uma pessoa).
+_SENSITIVE_NAME_HINTS = (
+    "matric", "cpf", "cnpj", "nis", "pis", "pasep", "rg", "identidade", "ident",
+    "nome", "servidor", "beneficiario", "registro",
+    "remunera", "salario", "vencimento", "bruto", "liquido", "desconto",
+    "provento", "gratifica", "adicional", "indeniza", "total", "valor",
+)
 
 _COMPETENCIA_NAME_HINTS = ("mes", "data", "competencia", "referencia", "ano", "date")
 
@@ -173,14 +189,34 @@ def _looks_like_header(fields: list[str]) -> bool:
     return not any(numeric.fullmatch(f.strip()) for f in fields if f.strip())
 
 
-def transcode_to_utf8(src: Path, dst: Path, encoding: str, chunk_bytes: int = 8 << 20) -> Path:
-    """Cópia temporária UTF-8 (streaming) para leitura pelo Polars."""
-    decoder = codecs.getincrementaldecoder(encoding)(errors="replace")
-    with src.open("rb") as fin, dst.open("w", encoding="utf-8", newline="") as fout:
-        while chunk := fin.read(chunk_bytes):
-            fout.write(decoder.decode(chunk))
-        fout.write(decoder.decode(b"", True))
-    return dst
+def transcode_to_utf8(
+    src: Path, dst: Path, encoding: str, chunk_bytes: int = 8 << 20
+) -> dict:
+    """Cópia temporária UTF-8 (streaming) para leitura pelo Polars.
+
+    Decodifica em modo **estrito**: se houver byte inválido, refaz com
+    ``errors="replace"`` e devolve ``replacement_used=True`` para que a inspeção
+    marque ``integrity_ok=false`` em vez de alterar valores em silêncio.
+    """
+    strict = codecs.getincrementaldecoder(encoding)(errors="strict")
+    try:
+        with src.open("rb") as fin, dst.open("w", encoding="utf-8", newline="") as fout:
+            while chunk := fin.read(chunk_bytes):
+                fout.write(strict.decode(chunk))
+            fout.write(strict.decode(b"", True))
+        return {"replacement_used": False}
+    except UnicodeDecodeError:
+        logger.warning(
+            "Transcode %s: byte invalido em %s; refazendo com replacement.",
+            src.name, encoding,
+        )
+        dst.unlink(missing_ok=True)
+        decoder = codecs.getincrementaldecoder(encoding)(errors="replace")
+        with src.open("rb") as fin, dst.open("w", encoding="utf-8", newline="") as fout:
+            while chunk := fin.read(chunk_bytes):
+                fout.write(decoder.decode(chunk))
+            fout.write(decoder.decode(b"", True))
+        return {"replacement_used": True}
 
 
 # --------------------------------------------------------------------------- #
@@ -194,11 +230,14 @@ def inspect_csv(
     tmp_dir: Path | None = None,
     keep_tmp: bool = False,
     quote_char: str | None = None,
+    base_dir: Path | None = None,
 ) -> dict:
     """Inspeciona um CSV e retorna o payload de metadados agregados.
 
     ``quote_char=None`` (padrão) desabilita o quoting — formato da fonte oficial.
     Passe ``'"'`` para arquivos que realmente usam campos citados.
+    ``base_dir`` (normalmente ``data/``) faz o JSON guardar o caminho relativo,
+    em vez do caminho absoluto com o nome do usuário do Windows.
     """
     path = Path(path)
     if not path.exists():
@@ -216,13 +255,14 @@ def inspect_csv(
     has_header = _looks_like_header(first_line.rstrip("\r\n").split(delimiter))
 
     transcoded: Path | None = None
+    transcode_flags: dict = {"replacement_used": False}
     if encoding in ("utf-8",):
         utf8_path = path
     else:
         base_tmp = Path(tmp_dir) if tmp_dir else Path(tempfile.gettempdir())
         base_tmp.mkdir(parents=True, exist_ok=True)
         transcoded = base_tmp / f".inspect_{path.stem}_{sha256[:8]}.utf8.csv"
-        transcode_to_utf8(path, transcoded, encoding)
+        transcode_flags = transcode_to_utf8(path, transcoded, encoding)
         utf8_path = transcoded
 
     try:
@@ -239,6 +279,8 @@ def inspect_csv(
             sha256=sha256,
             structure=structure,
             quote_char=quote_char,
+            transcode_flags=transcode_flags,
+            base_dir=base_dir,
         )
     finally:
         if transcoded is not None and not keep_tmp:
@@ -251,6 +293,7 @@ def _read_frames(
     notes: list[str],
     *,
     quote_char: str | None = None,
+    has_header: bool = True,
 ) -> tuple[pl.DataFrame, pl.DataFrame, dict]:
     """Lê o arquivo duas vezes (tipos inferidos e texto) e sinaliza truncamento.
 
@@ -264,6 +307,7 @@ def _read_frames(
         "infer_schema_length": None,
         "try_parse_dates": False,
         "quote_char": quote_char,
+        "has_header": has_header,
     }
     try:
         df_strict = pl.read_csv(utf8_path, **common)
@@ -273,7 +317,10 @@ def _read_frames(
             f"Inferência estrita de tipos falhou ({type(exc).__name__}); "
             "schema estrito indisponível. Ver logs locais para o detalhe."
         )
-        logger.warning("Inferência estrita falhou em %s: %s", utf8_path.name, exc)
+        # Nunca logar str(exc): o Polars cita o token que falhou (valor de célula).
+        logger.warning(
+            "Inferência estrita falhou em %s (%s).", utf8_path.name, type(exc).__name__
+        )
         try:
             df_strict = pl.read_csv(utf8_path, **common, truncate_ragged_lines=True)
             flags["truncate_ragged_lines_used"] = True
@@ -282,7 +329,10 @@ def _read_frames(
                 "(há linhas com número de campos inconsistente; conteúdo pode ter sido truncado)."
             )
         except Exception as exc2:  # noqa: BLE001
-            logger.warning("Fallback estrito também falhou em %s: %s", utf8_path.name, exc2)
+            logger.warning(
+                "Fallback estrito também falhou em %s (%s).",
+                utf8_path.name, type(exc2).__name__,
+            )
             df_strict = pl.DataFrame()
 
     text_kwargs = {
@@ -290,6 +340,7 @@ def _read_frames(
         "infer_schema": False,
         "empty_string_is_null": False,
         "quote_char": quote_char,
+        "has_header": has_header,
     }
     try:
         df_text = pl.read_csv(utf8_path, **text_kwargs)
@@ -310,7 +361,12 @@ def _read_frames(
 
 
 def _column_stats(df_text: pl.DataFrame, df_strict: pl.DataFrame) -> list[dict]:
-    """Estatísticas agregadas por coluna (nenhum valor de linha é exposto)."""
+    """Estatísticas agregadas por coluna (nenhum valor de linha é exposto).
+
+    Extremos numéricos só são publicados para colunas que **não** sejam
+    identificadoras nem monetárias: `numeric_min/max` de matrícula ou de
+    remuneração apontam para uma pessoa (matrícula + valor = reidentificação).
+    """
     n_rows = df_text.height
     columns: list[dict] = []
     for index, name in enumerate(df_text.columns):
@@ -320,6 +376,9 @@ def _column_stats(df_text: pl.DataFrame, df_strict: pl.DataFrame) -> list[dict]:
         null_count = int(col.is_null().sum())
         empty_count = int((col.fill_null("") == "").sum()) - null_count
         lengths = col.str.len_chars()
+        normalized = _normalize_name(name)
+        synthetic = bool(re.fullmatch(r"column_\d+", name))
+        sensitive = synthetic or any(hint in normalized for hint in _SENSITIVE_NAME_HINTS)
         stats: dict = {
             "index": index,
             "name": name,
@@ -334,11 +393,12 @@ def _column_stats(df_text: pl.DataFrame, df_strict: pl.DataFrame) -> list[dict]:
             "patterns": {},
             "numeric_min": None,
             "numeric_max": None,
+            "numeric_extremes_suppressed": sensitive,
         }
         for key, pattern in VALUE_PATTERNS.items():
             matched = int(col.str.contains(pattern).fill_null(False).sum())
             stats["patterns"][key] = round(matched / non_empty, 6) if non_empty else None
-        if name in df_strict.columns:
+        if not sensitive and name in df_strict.columns:
             dtype = df_strict.schema[name]
             if dtype.is_numeric():
                 stats["numeric_min"] = _jsonable(df_strict[name].min())
@@ -382,7 +442,13 @@ def _competencia_from_value(value: str) -> str | None:
 
 
 def _competencia_columns(df_text: pl.DataFrame, competencia: str | None) -> list[dict]:
-    """Colunas cujo nome sugere data/competência + verificação de unicidade."""
+    """Colunas cujo nome sugere data/competência + verificação de unicidade.
+
+    Valores distintos só são publicados quando **todos** casam com um padrão de
+    data/competência. A heurística de nome sozinha não basta: `PLANO` contém
+    "ano" e `MESMA` contém "mes" — publicar seus valores vazaria texto livre.
+    """
+    date_regexes = [VALUE_PATTERNS[key] for key in _DATE_PATTERNS]
     results = []
     for name in df_text.columns:
         normalized = _normalize_name(name)
@@ -390,19 +456,49 @@ def _competencia_columns(df_text: pl.DataFrame, competencia: str | None) -> list
             continue
         col = df_text[name]
         unique = col.unique().drop_nulls().sort().to_list()
+        all_dates = bool(unique) and all(
+            any(re.fullmatch(pattern, str(value).strip()) for pattern in date_regexes)
+            for value in unique
+        )
         info: dict = {
             "name": name,
             "unique_count": len(unique),
+            "values_are_dates": all_dates,
             "matches_file_competencia": None,
         }
-        if len(unique) <= 12:
-            info["distinct_values"] = unique  # valores de data: não identificam pessoas
-        if competencia and len(unique) == 1:
+        if len(unique) <= 12 and all_dates:
+            info["distinct_values"] = unique
+        if competencia and len(unique) == 1 and all_dates:
             info["matches_file_competencia"] = _competencia_from_value(str(unique[0])) == competencia
-        elif competencia and len(unique) > 1:
+        elif competencia and (len(unique) > 1 or not all_dates):
             info["matches_file_competencia"] = False
         results.append(info)
     return results
+
+
+def _header_names_suspicious(names: list[str]) -> bool:
+    """True se algum "nome de coluna" parece valor de dado (numérico/data)."""
+    numeric = re.compile(r"^-?\d+(?:[.,]\d+)*$")
+    date_like = re.compile(r"^\d{2}[/-]\d{2}[/-]\d{2,4}$|^\d{4}-\d{2}-\d{2}$")
+    for name in names:
+        stripped = name.strip()
+        if not stripped:
+            return True
+        if numeric.fullmatch(stripped) or date_like.fullmatch(stripped):
+            return True
+        if len(stripped) > 64:
+            return True
+    return False
+
+
+def _relative_path(path: Path, base_dir: Path | None) -> str:
+    """Caminho relativo a ``base_dir`` quando possível (evita expor o usuário)."""
+    if base_dir is None:
+        return path.name
+    try:
+        return path.resolve().relative_to(Path(base_dir).resolve()).as_posix()
+    except ValueError:
+        return path.name
 
 
 def _inspect_utf8(
@@ -419,14 +515,30 @@ def _inspect_utf8(
     sha256: str,
     structure: dict,
     quote_char: str | None = None,
+    transcode_flags: dict | None = None,
+    base_dir: Path | None = None,
 ) -> dict:
     notes: list[str] = []
+    transcode_flags = transcode_flags or {"replacement_used": False}
     df_strict, df_text, flags = _read_frames(
-        utf8_path, delimiter, notes, quote_char=quote_char
+        utf8_path, delimiter, notes, quote_char=quote_char, has_header=has_header
     )
 
     if not has_header:
-        notes.append("Primeira linha não parece cabeçalho (heurística numérica); nomes podem ser dados.")
+        notes.append(
+            "Primeira linha tratada como dado (sem cabeçalho); nomes de coluna são sintéticos."
+        )
+    header_suspect = has_header and _header_names_suspicious(list(df_text.columns))
+    if header_suspect:
+        notes.append(
+            "INTEGRIDADE: cabeçalho suspeito — algum nome de coluna parece valor de dado."
+        )
+
+    if transcode_flags["replacement_used"]:
+        notes.append(
+            "INTEGRIDADE: transcode usou errors='replace' (byte inválido no encoding "
+            "detectado); algum caractere pode ter sido alterado."
+        )
 
     if structure["ragged"]:
         notes.append(
@@ -434,7 +546,8 @@ def _inspect_utf8(
             f"({structure['field_count_distribution']}); comparar com as colunas lidas."
         )
     expected_fields = max(structure["field_count_distribution"], key=int)
-    if has_header and len(df_text.columns) != int(expected_fields):
+    columns_match = len(df_text.columns) == int(expected_fields)
+    if has_header and not columns_match:
         notes.append(
             f"Colunas lidas ({len(df_text.columns)}) != campos por linha detectados "
             f"({expected_fields}); possível efeito de delimitador dentro de campo."
@@ -449,18 +562,28 @@ def _inspect_utf8(
 
     rows = df_text.height
     expected_rows = structure["non_empty_lines"] - (1 if has_header else 0)
-    if rows != expected_rows:
+    rows_match = rows == expected_rows
+    if not rows_match:
         notes.append(
             f"INTEGRIDADE: {rows} registros lidos != {expected_rows} linhas de dados "
             "esperadas pela varredura estrutural."
         )
+
+    checks = {
+        "rows_match_structure": rows_match,
+        "columns_match_structure": columns_match,
+        "no_ragged_lines": not structure["ragged"],
+        "no_truncation": not flags["truncate_ragged_lines_used"],
+        "encoding_clean": not transcode_flags["replacement_used"],
+        "header_plausible": not header_suspect,
+    }
 
     return {
         "inspection_version": INSPECT_VERSION,
         "generated_at": datetime.now(UTC).isoformat(timespec="seconds"),
         "tool_versions": {"python": sys.version.split()[0], "polars": pl.__version__},
         "file": {
-            "path": str(source_path),
+            "path": _relative_path(source_path, base_dir),
             "name": source_path.name,
             "competencia": competencia,
             "sha256": sha256,
@@ -484,11 +607,8 @@ def _inspect_utf8(
         "competencia_columns": _competencia_columns(df_text, competencia),
         "strict_inference_ok": flags["strict_inference_ok"],
         "truncate_ragged_lines_used": flags["truncate_ragged_lines_used"],
-        "integrity_ok": (
-            not structure["ragged"]
-            and not flags["truncate_ragged_lines_used"]
-            and rows == expected_rows
-        ),
+        "integrity_checks": checks,
+        "integrity_ok": all(checks.values()),
         "notes": notes,
     }
 
@@ -504,11 +624,28 @@ def _jsonable(value):
 # --------------------------------------------------------------------------- #
 
 def save_inspection(payload: dict, metadata_dir: Path) -> Path:
-    """Salva ``inspection_<YYYYMM>.json`` (ou pelo nome do arquivo)."""
+    """Salva ``inspection_<YYYYMM>.json`` preservando a inspeção da versão anterior.
+
+    Se já existe inspeção da mesma competência com **outro** sha256, ela é
+    renomeada para ``inspection_<YYYYMM>_<sha8>.json`` antes de ser substituída —
+    assim a inspeção segue a mesma política de versionamento do arquivo bruto.
+    """
     metadata_dir.mkdir(parents=True, exist_ok=True)
     competencia = payload.get("file", {}).get("competencia")
-    key = competencia or Path(payload["file"]["name"]).stem
+    raw_key = str(competencia or Path(payload["file"]["name"]).stem)
+    key = raw_key if re.fullmatch(r"\d{6}", raw_key) else re.sub(r"[^A-Za-z0-9_-]", "_", raw_key)
     out_path = metadata_dir / f"inspection_{key}.json"
+    previous_sha = None
+    if out_path.exists():
+        try:
+            with out_path.open("r", encoding="utf-8") as fh:
+                previous_sha = json.load(fh).get("file", {}).get("sha256")
+        except (OSError, json.JSONDecodeError):
+            previous_sha = None
+    current_sha = payload.get("file", {}).get("sha256")
+    if previous_sha and current_sha and previous_sha != current_sha:
+        archived = metadata_dir / f"inspection_{key}_{previous_sha[:8]}.json"
+        out_path.replace(archived)
     tmp = out_path.with_suffix(".json.tmp")
     with tmp.open("w", encoding="utf-8") as fh:
         json.dump(payload, fh, ensure_ascii=False, indent=2)
@@ -586,8 +723,14 @@ def inspect_from_registry(
     competencias: list[str] | None = None,
     tmp_dir: Path | None = None,
 ) -> list[dict]:
-    """Inspeciona os arquivos baixados registrados no banco operacional."""
+    """Inspeciona os arquivos baixados registrados no banco operacional.
+
+    O temporário do transcode fica em ``data/tmp`` por padrão (dado pessoal não
+    deve passar pelo ``%TEMP%`` do sistema) e o JSON guarda caminho relativo a
+    ``data/``. Um arquivo problemático não interrompe os demais.
+    """
     payloads: list[dict] = []
+    base_tmp = Path(tmp_dir) if tmp_dir else settings.data_dir / "tmp"
     rows = registry.list_files(conn)
     for row in rows:
         competencia = str(row["competencia"])
@@ -604,14 +747,43 @@ def inspect_from_registry(
             logger.warning("Arquivo registrado ausente em disco: %s (competência %s)", path, competencia)
             continue
         logger.info("Inspecionando %s (%s, %d bytes)...", path.name, competencia, path.stat().st_size)
-        payload = inspect_csv(path, competencia=competencia, tmp_dir=tmp_dir)
+        try:
+            payload = inspect_csv(
+                path,
+                competencia=competencia,
+                tmp_dir=base_tmp,
+                base_dir=settings.data_dir,
+            )
+        except InspectError as exc:
+            logger.error("Inspeção falhou para %s: %s", path.name, exc)
+            payloads.append(
+                {
+                    "file": {"name": path.name, "competencia": competencia, "path": _relative_path(path, settings.data_dir)},
+                    "rows": None,
+                    "columns": [],
+                    "duplicates": {},
+                    "notes": [f"FALHA DE INSPEÇÃO: {exc}"],
+                    "integrity_ok": False,
+                    "inspection_failed": True,
+                }
+            )
+            continue
         payload["file"]["registry_sha256"] = row["sha256"]
+        payload["file"]["registry_size_bytes"] = row["size_bytes"]
         if row["sha256"] and row["sha256"] != payload["file"]["sha256"]:
             payload["notes"].append(
-                "AVISO: sha256 do arquivo em disco difere do registrado no banco — "
-                "integridade comprometida, reexecute o update."
+                "INTEGRIDADE: sha256 do arquivo em disco difere do registrado no banco — "
+                "reexecute o update."
             )
+            payload.setdefault("integrity_checks", {})["sha_matches_registry"] = False
+            payload["integrity_ok"] = False
             logger.warning("Hash divergente entre disco e banco para %s", path.name)
+        if row["size_bytes"] and int(row["size_bytes"]) != payload["file"]["size_bytes"]:
+            payload["notes"].append(
+                "INTEGRIDADE: tamanho em disco difere do registrado no banco."
+            )
+            payload.setdefault("integrity_checks", {})["size_matches_registry"] = False
+            payload["integrity_ok"] = False
         save_inspection(payload, settings.metadata_dir)
         payloads.append(payload)
     return payloads
