@@ -79,8 +79,9 @@ Atualizado em: 2026-11-26
   investigações/evidências/dossiês, Rio Copilot local.
 - Fase 3 (dívidas): `mapeamento_ua` v001; `v_unidade`/`v_vinculo_competencia`/`v_matricula_competencia`;
   retenção/GC de staging e de builds antigos; bump de `ETL_VERSION` se a rastreabilidade exigir.
-- Operação: agendar coleta diária (`register_schedule.ps1 -Apply`) e ETL incremental diário.
-- Operação: inspeção diária reprocessa 70 arquivos; avaliar inspeção só de novos/alterados.
+- Operação: **agendamento não configurado por decisão do usuário** (2026-11-26). Quando
+  desejado: otimizar a inspeção para rodar só em competências novas/alteradas e então
+  `register_schedule.ps1 -Apply` (ver `docs/OPERATIONS.md` §3).
 - Suíte de UI (Playwright) para navegação, filtros, tabelas, drawer, estados e responsividade.
 - Conteúdo: pedido LAI (dicionário, domínio de `TIPO_FOLHA`, formato de `SIGLA_UA`).
 

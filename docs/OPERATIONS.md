@@ -60,7 +60,10 @@ falhas de rede consecutivas a execução recua para 1 conexão (D038). A taxa da
 fonte variou de 37 KB/s a 4 MB/s entre 25 e 26/11/2026 — meça antes de prometer
 prazo.
 
-## 3. Agendamento (Agendador de Tarefas do Windows)
+## 3. Agendamento (não configurado)
+
+**Estado atual: a coleta é manual.** Não há tarefa agendada; o script existe e foi
+testado, mas a criação da tarefa fica a critério do operador.
 
 ```powershell
 .\scripts\register_schedule.ps1                      # dry-run: só mostra o comando
@@ -70,9 +73,17 @@ prazo.
 
 - A tarefa roda com o usuário atual, sem privilégios administrativos, janela
   oculta e limite de 6 h.
-- Frequência diária: cobre os dias 7/12/20 em que a fonte atualiza, e repete
-  automaticamente qualquer falha de rede no dia seguinte.
+- Frequência sugerida quando for ativada: diária (a fonte publica no dia 7 e
+  atualiza nos dias 12 e 20) — ou apenas nos dias 8, 13 e 21, com uma verificação
+  semanal de segurança.
 - Instalar a tarefa **altera o sistema** — por isso o script só age com `-Apply`.
+
+**Melhoria pendente antes de agendar:** a etapa de inspeção do
+`update_data.ps1` relê **todas** as competências a cada execução (~1,7 GB,
+~2,5 min). Como os arquivos antigos já estão baixados e íntegros, o correto é
+inspecionar apenas competências novas ou alteradas (o `update` já sabe quais
+foram). Enquanto isso não for feito, um agendamento diário gastará CPU e I/O
+sem necessidade — por isso o agendamento ficou como decisão futura.
 
 ## 4. O que observar depois de uma coleta
 
