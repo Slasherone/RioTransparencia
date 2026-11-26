@@ -33,6 +33,19 @@ logger = logging.getLogger(__name__)
 
 CATALOG_URL = "https://jeap.rio.rj.gov.br/contrachequeapi/transparencia"
 
+#: Repositório direto dos CSVs (mesmo host oficial da allowlist).
+DIRECT_URL_TEMPLATE = "https://contrachequedoc.rio.gov.br/repositorio/ArquivoTC{competencia}.csv"
+
+#: Entradas obtidas por sondagem direta, fora da janela publicada no catálogo.
+#: Vive em arquivo separado para não poluir o snapshot oficial.
+CATALOG_EXTRA_FILENAME = "catalog_extra.json"
+EXTRA_ORIGIN = "direct-probe"
+
+#: Redirecionamentos: cada ``Location`` é validado contra a allowlist antes de
+#: qualquer nova requisição (nunca seguir às cegas).
+_REDIRECT_STATUS = frozenset({301, 302, 303, 307, 308})
+MAX_REDIRECTS = 5
+
 #: Domínios oficiais que o código desta camada pode acessar.
 ALLOWED_HOSTS = frozenset({"jeap.rio.rj.gov.br", "contrachequedoc.rio.gov.br"})
 
@@ -83,6 +96,35 @@ def assert_allowed_url(url: str) -> str:
     if host not in ALLOWED_HOSTS:
         raise ValueError(f"Domínio não permitido para acesso: {host!r}")
     return url
+
+
+def _follow_redirects(
+    fetch,
+    url: str,
+    *,
+    headers: dict | None = None,
+    timeout: tuple[int, int] = (20, 30),
+    stream: bool = False,
+):
+    """Requisição com ``allow_redirects=False`` e allowlist validada por salto.
+
+    ``fetch`` é ``session.head``/``session.get``. Qualquer ``Location`` fora
+    dos domínios oficiais levanta ``ValueError`` antes de nova conexão.
+    """
+    current = assert_allowed_url(url)
+    for _ in range(MAX_REDIRECTS + 1):
+        response = fetch(
+            current, headers=headers, timeout=timeout, stream=stream, allow_redirects=False,
+        )
+        if response.status_code not in _REDIRECT_STATUS:
+            return response
+        status = response.status_code
+        location = response.headers.get("Location")
+        response.close()
+        if not location:
+            raise ValueError(f"Redirect {status} sem Location em {current}")
+        current = assert_allowed_url(urljoin(current, location))
+    raise ValueError(f"Excesso de redirects (>{MAX_REDIRECTS}) a partir de {url}")
 
 
 def _extract_attr(attrs: str, name: str) -> str | None:
@@ -166,9 +208,10 @@ def fetch_catalog_html(
     last_error: Exception | None = None
     for attempt in range(attempts):
         try:
-            response = session.get(url, timeout=timeout)
+            response = _follow_redirects(session.get, url, timeout=timeout)
             if response.status_code in (429, 500, 502, 503, 504):
                 last_error = RuntimeError(f"HTTP {response.status_code}")
+                response.close()
             else:
                 response.raise_for_status()
                 encoding = response.encoding or "utf-8"
@@ -235,6 +278,289 @@ def load_latest_catalog(metadata_dir: Path) -> dict | None:
         return json.load(fh)
 
 
+def direct_url_for(competencia: str) -> str:
+    """URL direta do CSV para uma competência (valida domínio e competência)."""
+    if not validate_competencia(competencia):
+        raise ValueError(f"Competência inválida: {competencia!r}")
+    return assert_allowed_url(DIRECT_URL_TEMPLATE.format(competencia=competencia))
+
+
+def iter_competencias(start: str, end: str) -> list[str]:
+    """Lista AAAAMM de ``start`` a ``end``, inclusive, em ordem crescente."""
+    if not validate_competencia(start) or not validate_competencia(end):
+        raise ValueError(f"Intervalo inválido: {start!r}..{end!r}")
+    if start > end:
+        raise ValueError(f"Intervalo invertido: {start} > {end}")
+    year, month = int(start[:4]), int(start[4:])
+    out: list[str] = []
+    while f"{year:04d}{month:02d}" <= end:
+        out.append(f"{year:04d}{month:02d}")
+        month += 1
+        if month > 12:
+            month = 1
+            year += 1
+    return out
+
+
+def probe_direct(
+    session,
+    competencia: str,
+    *,
+    timeout: tuple[int, int] = (20, 30),
+    attempts: int = 3,
+    backoff_base: float = 2.0,
+    sleep=time.sleep,
+) -> dict:
+    """``HEAD`` na URL direta da competência (nenhum corpo é baixado).
+
+    Classifica em ``present`` (200), ``absent`` (404) ou ``inconclusive``
+    (erro de rede/5xx após retries, ou status inesperado). Nunca inventa
+    entrada: só ``present`` vira entrada de catálogo.
+    """
+    import requests  # import local para manter o módulo leve em testes
+
+    url = direct_url_for(competencia)
+    verified_at = datetime.now(UTC).isoformat(timespec="seconds")
+    outcome: dict = {
+        "competencia": competencia,
+        "url": url,
+        "http_status": None,
+        "outcome": "inconclusive",
+        "content_length": None,
+        "etag": None,
+        "last_modified": None,
+        "verified_at": verified_at,
+        "error": None,
+    }
+    last_error: str | None = None
+    for attempt in range(max(1, attempts)):
+        try:
+            response = _follow_redirects(session.head, url, timeout=timeout)
+            status = response.status_code
+            outcome["http_status"] = status
+            if status in (403, 405, 501):
+                # HEAD não suportado: GET de 1 byte só para saber se existe.
+                response = _follow_redirects(
+                    session.get, url, headers={"Range": "bytes=0-0"},
+                    timeout=timeout, stream=True,
+                )
+                status = response.status_code
+                outcome["http_status"] = status
+                response.close()
+            if status in (200, 206):
+                outcome["outcome"] = "present"
+                if status == 206:
+                    # GET de 1 byte: o tamanho real está no total do Content-Range.
+                    content_range = response.headers.get("Content-Range", "")
+                    total = content_range.rsplit("/", 1)[-1].strip()
+                    if total.isdigit():
+                        outcome["content_length"] = int(total)
+                else:
+                    length = response.headers.get("Content-Length")
+                    if length and length.isdigit():
+                        outcome["content_length"] = int(length)
+                outcome["etag"] = response.headers.get("ETag")
+                outcome["last_modified"] = response.headers.get("Last-Modified")
+                response.close()
+                return outcome
+            response.close()
+            if status == 404:
+                outcome["outcome"] = "absent"
+                return outcome
+            if status in (429, 500, 502, 503, 504):
+                last_error = f"HTTP {status}"
+            else:
+                last_error = f"HTTP {status} inesperado"
+                break
+        except requests.RequestException as exc:
+            last_error = f"{type(exc).__name__}: {exc}"
+        if attempt < attempts - 1:
+            sleep(backoff_base * (2 ** attempt))
+    outcome["error"] = last_error
+    logger.warning(
+        "Sondagem direta inconclusiva para %s: %s", competencia, last_error,
+    )
+    return outcome
+
+
+def load_extra_catalog(metadata_dir: Path) -> dict | None:
+    """Carrega ``catalog_extra.json`` (entradas de backfill) se existir."""
+    path = metadata_dir / CATALOG_EXTRA_FILENAME
+    if not path.exists():
+        return None
+    with path.open("r", encoding="utf-8") as fh:
+        return json.load(fh)
+
+
+def entries_from_extra_payload(payload: dict) -> list[CatalogEntry]:
+    """Reconstrói ``CatalogEntry`` de ``catalog_extra.json``.
+
+    Tolerante a campos extras (``origin``, ``verified_at``, ``http_status``...).
+    """
+    entries: list[CatalogEntry] = []
+    for item in payload.get("entries", []):
+        competencia = item.get("competencia", "")
+        if not validate_competencia(competencia):
+            logger.warning("Entrada de backfill com competência inválida ignorada: %r", competencia)
+            continue
+        url = item.get("url") or direct_url_for(competencia)
+        try:
+            url = assert_allowed_url(url)
+        except ValueError:
+            logger.warning("Entrada de backfill com domínio não permitido ignorada: %s", url)
+            continue
+        entries.append(
+            CatalogEntry(
+                url=url,
+                competencia=competencia,
+                display_name=item.get("display_name") or f"ArquivoTC{competencia}.csv",
+            )
+        )
+    return sorted(entries, key=lambda e: e.competencia)
+
+
+def merge_entries(
+    official: list[CatalogEntry], extra: list[CatalogEntry]
+) -> tuple[list[CatalogEntry], list[str]]:
+    """Combina catálogo oficial + backfill; o oficial sempre prevalece.
+
+    Retorna ``(entradas_ordenadas, competencias_adicionadas_pelo_backfill)``.
+    """
+    merged = {entry.competencia: entry for entry in official}
+    added: list[str] = []
+    for entry in extra:
+        if entry.competencia in merged:
+            continue
+        merged[entry.competencia] = entry
+        added.append(entry.competencia)
+    return sorted(merged.values(), key=lambda e: e.competencia), sorted(added)
+
+
+def run_backfill(
+    session,
+    metadata_dir: Path,
+    start: str,
+    end: str,
+    *,
+    timeout: tuple[int, int] = (20, 30),
+    attempts: int = 3,
+    backoff_base: float = 2.0,
+    sleep=time.sleep,
+) -> tuple[dict, Path]:
+    """Sonda ``start..end`` por URL direta e atualiza ``catalog_extra.json``.
+
+    - Presentes (200) entram em ``entries`` com ``origin="direct-probe"``.
+    - 404 vão para ``absent`` (sem inventar entrada).
+    - Inconclusivos vão para ``inconclusive``; se a competência já estava
+      confirmada em execução anterior, a entrada é **mantida** (com
+      ``inconclusive=True`` e verificação atualizada) — uma falha de rede não
+      apaga um fato já verificado.
+    - Entradas de outras competências já gravadas no arquivo são preservadas.
+    - O snapshot oficial (``catalog_*.json``/``catalog_latest.json``) não é tocado.
+    """
+    competencias = iter_competencias(start, end)
+    previous = load_extra_catalog(metadata_dir) or {}
+    previous_entries = {
+        item["competencia"]: item
+        for item in previous.get("entries", [])
+        if item.get("competencia")
+    }
+    previous_absent = {
+        item["competencia"]: item
+        for item in previous.get("absent", [])
+        if item.get("competencia")
+    }
+    previous_inconclusive = {
+        item["competencia"]: item
+        for item in previous.get("inconclusive", [])
+        if item.get("competencia")
+    }
+    in_range = set(competencias)
+    entries = {k: v for k, v in previous_entries.items() if k not in in_range}
+    absent = {k: v for k, v in previous_absent.items() if k not in in_range}
+    inconclusive = {k: v for k, v in previous_inconclusive.items() if k not in in_range}
+    confirmed = 0
+    preserved = 0
+
+    for competencia in competencias:
+        probe = probe_direct(
+            session, competencia, timeout=timeout, attempts=attempts,
+            backoff_base=backoff_base, sleep=sleep,
+        )
+        if probe["outcome"] == "present":
+            entries[competencia] = {
+                "competencia": competencia,
+                "url": probe["url"],
+                "display_name": f"ArquivoTC{competencia}.csv",
+                "origin": EXTRA_ORIGIN,
+                "verified_at": probe["verified_at"],
+                "http_status": probe["http_status"],
+                "content_length": probe["content_length"],
+                "etag": probe["etag"],
+                "last_modified": probe["last_modified"],
+            }
+            confirmed += 1
+        elif probe["outcome"] == "absent":
+            absent[competencia] = {
+                "competencia": competencia,
+                "url": probe["url"],
+                "http_status": probe["http_status"],
+                "verified_at": probe["verified_at"],
+            }
+        else:
+            previous_entry = previous_entries.get(competencia)
+            if previous_entry:
+                kept = dict(previous_entry)
+                kept.update(
+                    verified_at=probe["verified_at"],
+                    http_status=probe["http_status"],
+                    inconclusive=True,
+                    last_probe_error=probe["error"],
+                )
+                kept.setdefault("origin", EXTRA_ORIGIN)
+                entries[competencia] = kept
+                preserved += 1
+                logger.warning(
+                    "Backfill %s: sondagem inconclusiva (%s); entrada anterior preservada.",
+                    competencia, probe["error"],
+                )
+            inconclusive[competencia] = {
+                "competencia": competencia,
+                "url": probe["url"],
+                "http_status": probe["http_status"],
+                "verified_at": probe["verified_at"],
+                "error": probe["error"],
+                "entry_preserved": bool(previous_entry),
+            }
+
+    payload = {
+        "origin": EXTRA_ORIGIN,
+        "source_url_template": DIRECT_URL_TEMPLATE,
+        "generated_at": datetime.now(UTC).isoformat(timespec="seconds"),
+        "probe_from": start,
+        "probe_to": end,
+        "probed_count": len(competencias),
+        "entry_count": len(entries),
+        "present_count": confirmed,
+        "preserved_count": preserved,
+        "absent_count": sum(1 for c in competencias if c in absent),
+        "inconclusive_count": sum(1 for c in competencias if c in inconclusive),
+        "entries": [entries[k] for k in sorted(entries)],
+        "absent": [absent[k] for k in sorted(absent)],
+        "inconclusive": [inconclusive[k] for k in sorted(inconclusive)],
+    }
+    metadata_dir.mkdir(parents=True, exist_ok=True)
+    path = metadata_dir / CATALOG_EXTRA_FILENAME
+    _write_json(payload, path)
+    logger.info(
+        "Backfill %s..%s: %d confirmados, %d preservados, %d ausentes (404), "
+        "%d inconclusivos; salvo em %s",
+        start, end, payload["present_count"], payload["preserved_count"],
+        payload["absent_count"], payload["inconclusive_count"], path,
+    )
+    return payload, path
+
+
 def entries_from_payload(payload: dict) -> list[CatalogEntry]:
     """Reconstrói ``CatalogEntry`` a partir de um payload de catálogo."""
     return [CatalogEntry(**item) for item in payload.get("entries", [])]
@@ -258,17 +584,27 @@ def catalog_summary(payload: dict) -> str:
 
 __all__ = [
     "ALLOWED_HOSTS",
+    "CATALOG_EXTRA_FILENAME",
     "CATALOG_URL",
+    "DIRECT_URL_TEMPLATE",
+    "EXTRA_ORIGIN",
     "CatalogEntry",
     "CatalogParseError",
     "assert_allowed_url",
     "build_catalog_payload",
     "catalog_summary",
+    "direct_url_for",
+    "entries_from_extra_payload",
     "entries_from_payload",
     "fetch_catalog_html",
+    "iter_competencias",
+    "load_extra_catalog",
     "load_latest_catalog",
+    "merge_entries",
     "parse_catalog_html",
+    "probe_direct",
     "refresh_catalog",
+    "run_backfill",
     "save_catalog",
     "validate_competencia",
 ]

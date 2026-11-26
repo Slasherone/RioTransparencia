@@ -48,9 +48,17 @@ CREATE TABLE IF NOT EXISTS download_history (
     finished_at      TEXT,
     http_status      INTEGER,
     bytes_downloaded INTEGER,
+    attempts         INTEGER,
+    bytes_partial    INTEGER,
     error            TEXT
 )
 """
+
+#: Colunas adicionadas depois da criação original (migração idempotente).
+_DOWNLOAD_HISTORY_MIGRATIONS: tuple[tuple[str, str], ...] = (
+    ("attempts", "ALTER TABLE download_history ADD COLUMN attempts INTEGER"),
+    ("bytes_partial", "ALTER TABLE download_history ADD COLUMN bytes_partial INTEGER"),
+)
 
 DDL_HISTORY_IDX = """
 CREATE INDEX IF NOT EXISTS idx_download_history_file ON download_history (file_id)
@@ -75,7 +83,20 @@ def ensure_schema(conn: sqlite3.Connection) -> None:
     """Cria as tabelas/índices da ingestão se não existirem (idempotente)."""
     for ddl in (DDL_FILES, DDL_FILES_IDX, DDL_DOWNLOAD_HISTORY, DDL_HISTORY_IDX):
         conn.execute(ddl)
+    _migrate_download_history(conn)
     conn.commit()
+
+
+def _migrate_download_history(conn: sqlite3.Connection) -> None:
+    """Adiciona colunas novas em bancos criados por versões anteriores."""
+    existing = {
+        str(row["name"])
+        for row in conn.execute("PRAGMA table_info(download_history)").fetchall()
+    }
+    for column, ddl in _DOWNLOAD_HISTORY_MIGRATIONS:
+        if column not in existing:
+            conn.execute(ddl)
+            logger.info("Migração: coluna download_history.%s adicionada.", column)
 
 
 def upsert_file(conn: sqlite3.Connection, *, url: str, competencia: str) -> int:
@@ -172,16 +193,24 @@ def finish_history(
     finished_at: str | None = None,
     http_status: int | None = None,
     bytes_downloaded: int = 0,
+    attempts: int | None = None,
+    bytes_partial: int | None = None,
     error: str | None = None,
 ) -> None:
     """Fecha a linha de histórico com o resultado da tentativa."""
     conn.execute(
         """
         UPDATE download_history
-           SET finished_at = ?, http_status = ?, bytes_downloaded = ?, error = ?
+           SET finished_at = ?, http_status = ?, bytes_downloaded = ?,
+               attempts = COALESCE(?, attempts),
+               bytes_partial = COALESCE(?, bytes_partial),
+               error = ?
          WHERE id = ?
         """,
-        (finished_at or utcnow_iso(), http_status, bytes_downloaded, error, history_id),
+        (
+            finished_at or utcnow_iso(), http_status, bytes_downloaded,
+            attempts, bytes_partial, error, history_id,
+        ),
     )
     conn.commit()
 

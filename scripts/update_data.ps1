@@ -31,6 +31,10 @@
 .PARAMETER Attempts
     Tentativas por arquivo (padrao 8; a fonte e instavel).
 
+.PARAMETER Concurrency
+    Faixas Range simultaneas por arquivo, 1..8 (padrao 4; 1 = sequencial).
+    Medicao real de 2026-11-26: 4 conexoes ~1,6x mais rapido que 1.
+
 .PARAMETER SkipInspect
     Pula a etapa de inspecao.
 
@@ -38,7 +42,7 @@
     .\scripts\update_data.ps1
 
 .EXAMPLE
-    .\scripts\update_data.ps1 -Competencias 202111,202610 -Attempts 12
+    .\scripts\update_data.ps1 -Competencias 202111,202610 -Attempts 12 -Concurrency 2
 #>
 [CmdletBinding()]
 param(
@@ -46,7 +50,8 @@ param(
     [switch]$SkipCatalog,
     [switch]$Force,
     [switch]$SkipInspect,
-    [int]$Attempts = 8
+    [int]$Attempts = 8,
+    [int]$Concurrency = 4
 )
 
 $ErrorActionPreference = 'Stop'
@@ -77,7 +82,11 @@ try {
     }
 
     Write-Host '[2/3] Coleta incremental...' -ForegroundColor Cyan
-    $cliArgs = @('-m', 'riotransparencia.ingest', 'update', '--attempts', "$Attempts")
+    $cliArgs = @(
+        '-m', 'riotransparencia.ingest', 'update',
+        '--attempts', "$Attempts",
+        '--concurrency', "$Concurrency"
+    )
     if ($Competencias) { $cliArgs += @('--competencias', ($Competencias -join ',')) }
     if ($Force) { $cliArgs += '--force' }
     & $python @cliArgs
