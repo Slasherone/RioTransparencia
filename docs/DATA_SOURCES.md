@@ -399,6 +399,26 @@ Duas leituras importantes, e nenhuma delas prova irregularidade:
 Consequência (D055): o módulo de teto classifica com três marcas **sobreponíveis** e
 declara o resultado como **indicativo**. Nunca "irregular", nunca "ilegal".
 
+### 6.5 Cobertura do mapeamento `SIGLA_UA` (medido na base inteira)
+
+Aplicando `mapeamento_ua@1` (`docs/REFERENCIAS_EXTERNAS.md` §4) sobre as 9.139 unidades e
+17.304.627 registros:
+
+| Área | Linhas | % | Composição |
+| --- | ---: | ---: | --- |
+| Educação | 8.989.110 | 51,95% | `E` (27,23%, **inferida**) + `FUNPREVI (SME)` (24,71%, alta) |
+| Saúde | 4.109.030 | 23,75% | `RS` 8,67% + `S` 8,21% (**inferida**) + `FUNPREVI (SMS)` 6,19% + `SMS` 0,68% |
+| Outros | 2.017.620 | 11,66% | empresas e fundações (`COMLURB`, `CET-RIO`, `RIOLUZ`…) |
+| Administração | 1.100.704 | 6,36% | `PG`, `GM`, `PREVI-RIO`, `IPLANRIO`, `PCRJ`… |
+| **Não classificado** | 1.088.163 | **6,29%** | 3.983 unidades (`AS`, `SC`, `CVL`, códigos curtos) |
+
+Por confiança: **alta 57,27%**, média 1,00%, baixa 41,73% — quase toda a baixa é inferência
+de `E`/`S` (35,44%) mais o não mapeado (6,29%).
+
+Consequência para o produto: o recorte "Saúde" existe e é útil (23,75%), mas **15,54 pontos
+são de confiança alta** e **8,21 são inferência**. A interface deve dizer isso no próprio
+filtro, e nunca apresentar "Saúde" como classificação oficial.
+
 ## 7. Rastreabilidade e armazenamento local
 
 - Arquivo bruto imutável: `data/raw/<yyyy>/<mm>/ArquivoTC<YYYYMM>.csv`.
