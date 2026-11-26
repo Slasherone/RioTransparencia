@@ -190,7 +190,7 @@ exatas (30 grupos → 30 linhas redundantes).
 | # | Coluna | Tipo inferido | Únicos | Formato observado |
 | ---: | --- | --- | ---: | --- |
 | 0 | `NOME` | String | 177.917 | texto, acentuação cp1252 |
-| 1 | `MATRICULA` | Int64 | 191.455 | 100% inteiro, sem zeros à esquerda |
+| 1 | `MATRICULA` | Int64 (inferido) | 191.455 | **identificador**: 49.008 valores têm zero à esquerda — deve ser tratado como texto |
 | 2 | `SIGLA_UA` | String | 4.870 | código/texto livre de unidade administrativa |
 | 3 | `TIPO_FOLHA` | String | 22 | domínio aberto; valores truncados em 20 caracteres na fonte |
 | 4 | `REMUNERAÇÃO BRUTA` | String | 65.082 | 100% `^\d+,\d{2}$` (sem separador de milhar, sem negativo) |
@@ -208,7 +208,7 @@ exatas (425 grupos → 425 linhas redundantes).
 | # | Coluna | Tipo inferido | Únicos | Formato observado |
 | ---: | --- | --- | ---: | --- |
 | 0 | `NOME` | String | 182.746 | texto, acentuação cp1252 |
-| 1 | `MATRICULA` | Int64 | 197.484 | 100% inteiro, sem zeros à esquerda |
+| 1 | `MATRICULA` | Int64 (inferido) | 197.484 | **identificador**: 43.691 valores têm zero à esquerda — deve ser tratado como texto |
 | 2 | `SIGLA_UA` | String | 5.071 | código/texto livre de unidade administrativa |
 | 3 | `TIPO_FOLHA` | String | 27 | domínio aberto; valores truncados em 20 caracteres na fonte |
 | 4 | `REMUNERAÇÃO BRUTA` | String | 119.992 | 100% `^\d+,\d{2}$` (sem separador de milhar, sem negativo) |
@@ -243,6 +243,31 @@ tipado como enum fechado.
 > Ressalva metodológica: schema idêntico em duas competências **não prova** que
 > todas as 60 são idênticas. A inspeção deve ser executada a cada lote coletado e
 > a comparação registrada.
+
+### 5.4 Cobertura real: as 70 competências
+
+Inspeção completa executada em 2026-11-26 (202101–202610):
+
+| Métrica | Valor |
+| --- | ---: |
+| Competências inspecionadas | 70 |
+| Registros somados | 17.304.627 |
+| Reprovadas em integridade | **0** |
+| Assinaturas de schema distintas | 2 (69 competências iguais + 202405) |
+| Competências em `latin-1` (fallback) | 2 (`202206`, `202604`) |
+| Linhas em branco removidas da leitura | 810, em 9 arquivos |
+| `SIGLA_UA` distintos (min–max) | 4.521–5.071 |
+| `TIPO_FOLHA` distintos (min–max) | 15–31 |
+
+**202405 é a única competência com schema diferente**: `MATRICULA` é `String`,
+porque **1 registro em 213.892** tem matrícula malformada (padrão "dígitos + `-`").
+Um único valor fora do padrão muda o tipo da coluna — é exatamente por isso que a
+matrícula deve ser **texto em todo o pipeline**, nunca inteiro.
+
+`MATRICULA` como inteiro **funde identificadores distintos**: 202111 tem 191.455
+matrículas como texto e 190.741 como inteiro (714 colisões); 202610 tem 197.484 e
+196.956 (528 colisões). A chave de negócio `(matrícula, UA, tipo)` não muda de
+contagem, mas qualquer métrica por pessoa muda.
 
 ## 6. Grão do arquivo (o que representa uma linha)
 
@@ -368,6 +393,11 @@ Privacidade da inspeção: **nunca** são publicados `numeric_min/max` de coluna
 identificadoras ou monetárias (matrícula + remuneração reidentificam pessoa);
 `distinct_values` só aparece para colunas cujos valores são todos datas. O
 caminho no JSON é relativo a `data/`.
+
+Tratamento da fonte (D045): a cópia de leitura remove linhas em branco
+(contadas em `structure.blank_lines` e em nota) e, quando cp1252 falha em algum
+byte, o arquivo inteiro é lido como `latin-1` (sem perda byte→codepoint). Nenhum
+arquivo bruto é alterado e nenhum caractere é substituído por U+FFFD.
 
 ## 8. Como executar a coleta
 

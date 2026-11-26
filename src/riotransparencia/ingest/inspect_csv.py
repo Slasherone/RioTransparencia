@@ -49,12 +49,6 @@ logger = logging.getLogger(__name__)
 
 INSPECT_VERSION = "1.2.0"
 
-ENCODING_CANDIDATES: tuple[tuple[str, str], ...] = (
-    ("utf-8", "strict-decode"),
-    ("cp1252", "strict-decode"),
-    ("latin-1", "fallback"),
-)
-
 DELIMITER_CANDIDATES = (";", ",", "\t", "|")
 
 #: Padrões de formato avaliados sobre os valores não-vazios (taxas agregadas).
@@ -69,6 +63,8 @@ VALUE_PATTERNS: dict[str, str] = {
     # decimal sem separador de milhar (1234,56) — formato da fonte oficial
     "decimal_br_plain": r"^-?\d+,\d{1,2}$",
     "decimal_us": r"^-?\d+\.\d+$",
+    # inteiro com zero à esquerda: identificador que NÃO pode virar número
+    "leading_zero_int": r"^0\d+$",
 }
 
 #: Padrões que identificam valores de data/competência (únicos cujos valores
@@ -97,22 +93,55 @@ class InspectError(RuntimeError):
 # Formato físico
 # --------------------------------------------------------------------------- #
 
-def detect_encoding(path: Path, sample_bytes: int = _NUM_SAMPLE_BYTES) -> tuple[str, str]:
-    """Retorna ``(encoding, método)``; método: ``bom``/``strict-decode``/``fallback``."""
+def _decodes_fully(path: Path, encoding: str, chunk_bytes: int = 4 << 20) -> bool:
+    """True se o arquivo **inteiro** decodifica sem erro no encoding dado.
+
+    A amostra de 1 MB não basta: há arquivos cujo primeiro byte inválido em
+    cp1252 aparece depois disso (medido em 202206 e 202604).
+    """
+    decoder = codecs.getincrementaldecoder(encoding)(errors="strict")
+    try:
+        with path.open("rb") as fh:
+            while chunk := fh.read(chunk_bytes):
+                decoder.decode(chunk)
+        decoder.decode(b"", True)
+        return True
+    except UnicodeDecodeError:
+        return False
+
+
+def count_undefined_cp1252(path: Path) -> int:
+    """Quantos bytes do conjunto indefinido em cp1252 aparecem no arquivo."""
+    undefined = (0x81, 0x8D, 0x8F, 0x90, 0x9D)
+    total = 0
     with path.open("rb") as fh:
-        raw = fh.read(sample_bytes)
-    if not raw:
+        while chunk := fh.read(8 << 20):
+            for byte in undefined:
+                total += chunk.count(bytes([byte]))
+    return total
+
+
+def detect_encoding(path: Path, sample_bytes: int = _NUM_SAMPLE_BYTES) -> tuple[str, str]:
+    """Retorna ``(encoding, método)``; método: ``bom``/``strict-decode``/``fallback``.
+
+    Valida o arquivo inteiro (não só a amostra): se cp1252 falhar em qualquer
+    ponto, usa latin-1, que mapeia byte→codepoint sem perda (nunca ``replace``).
+    """
+    with path.open("rb") as fh:
+        head = fh.read(sample_bytes)
+    if not head:
         raise InspectError(f"Arquivo vazio: {path}")
-    if raw.startswith(codecs.BOM_UTF8):
+    if head.startswith(codecs.BOM_UTF8):
         return "utf-8-sig", "bom"
-    sample = raw[:-8] if len(raw) > 8 else raw  # evita cortar multibyte no fim
-    for encoding, method in ENCODING_CANDIDATES:
-        try:
-            sample.decode(encoding)
-            return encoding, method
-        except UnicodeDecodeError:
-            continue
-    return "latin-1", "fallback"  # inalcançável: latin-1 nunca falha
+    if _decodes_fully(path, "utf-8"):
+        return "utf-8", "strict-decode"
+    if _decodes_fully(path, "cp1252"):
+        return "cp1252", "strict-decode"
+    logger.warning(
+        "Arquivo %s tem bytes indefinidos em cp1252; usando latin-1 sem perda.",
+        path.name,
+    )
+    return "latin-1", "fallback"
 
 
 def detect_delimiter(path: Path, encoding: str) -> str:
@@ -190,33 +219,39 @@ def _looks_like_header(fields: list[str]) -> bool:
 
 
 def transcode_to_utf8(
-    src: Path, dst: Path, encoding: str, chunk_bytes: int = 8 << 20
+    src: Path, dst: Path, encoding: str, *, drop_blank_lines: bool = True
 ) -> dict:
-    """Cópia temporária UTF-8 (streaming) para leitura pelo Polars.
+    """Cópia de leitura em UTF-8, sem linhas em branco.
 
-    Decodifica em modo **estrito**: se houver byte inválido, refaz com
-    ``errors="replace"`` e devolve ``replacement_used=True`` para que a inspeção
-    marque ``integrity_ok=false`` em vez de alterar valores em silêncio.
+    - Linhas vazias/só espaços são removidas e contadas: o Polars as contaria
+      como registros nulos (medido: até 385 por arquivo na fonte).
+    - Decodifica em modo **estrito**; se houver byte inválido, refaz com
+      ``errors="replace"`` e sinaliza ``replacement_used=True`` para que a
+      inspeção marque ``integrity_ok=false`` — nunca em silêncio.
     """
-    strict = codecs.getincrementaldecoder(encoding)(errors="strict")
+
+    def _copy(errors: str) -> int:
+        blank = 0
+        with src.open("r", encoding=encoding, errors=errors, newline="") as fin, \
+                dst.open("w", encoding="utf-8", newline="") as fout:
+            for line in fin:
+                if drop_blank_lines and not line.strip():
+                    blank += 1
+                    continue
+                fout.write(line)
+        return blank
+
     try:
-        with src.open("rb") as fin, dst.open("w", encoding="utf-8", newline="") as fout:
-            while chunk := fin.read(chunk_bytes):
-                fout.write(strict.decode(chunk))
-            fout.write(strict.decode(b"", True))
-        return {"replacement_used": False}
+        blank = _copy("strict")
+        return {"replacement_used": False, "blank_lines_removed": blank}
     except UnicodeDecodeError:
         logger.warning(
             "Transcode %s: byte invalido em %s; refazendo com replacement.",
             src.name, encoding,
         )
         dst.unlink(missing_ok=True)
-        decoder = codecs.getincrementaldecoder(encoding)(errors="replace")
-        with src.open("rb") as fin, dst.open("w", encoding="utf-8", newline="") as fout:
-            while chunk := fin.read(chunk_bytes):
-                fout.write(decoder.decode(chunk))
-            fout.write(decoder.decode(b"", True))
-        return {"replacement_used": True}
+        blank = _copy("replace")
+        return {"replacement_used": True, "blank_lines_removed": blank}
 
 
 # --------------------------------------------------------------------------- #
@@ -255,8 +290,11 @@ def inspect_csv(
     has_header = _looks_like_header(first_line.rstrip("\r\n").split(delimiter))
 
     transcoded: Path | None = None
-    transcode_flags: dict = {"replacement_used": False}
-    if encoding in ("utf-8",):
+    transcode_flags: dict = {"replacement_used": False, "blank_lines_removed": 0}
+    undefined_bytes = count_undefined_cp1252(path) if encoding == "latin-1" else 0
+    # A cópia de leitura serve para UTF-8 quando há linhas em branco a remover.
+    needs_copy = encoding != "utf-8" or structure["blank_lines"] > 0
+    if not needs_copy:
         utf8_path = path
     else:
         base_tmp = Path(tmp_dir) if tmp_dir else Path(tempfile.gettempdir())
@@ -280,6 +318,7 @@ def inspect_csv(
             structure=structure,
             quote_char=quote_char,
             transcode_flags=transcode_flags,
+            undefined_cp1252_bytes=undefined_bytes,
             base_dir=base_dir,
         )
     finally:
@@ -516,10 +555,11 @@ def _inspect_utf8(
     structure: dict,
     quote_char: str | None = None,
     transcode_flags: dict | None = None,
+    undefined_cp1252_bytes: int = 0,
     base_dir: Path | None = None,
 ) -> dict:
     notes: list[str] = []
-    transcode_flags = transcode_flags or {"replacement_used": False}
+    transcode_flags = transcode_flags or {"replacement_used": False, "blank_lines_removed": 0}
     df_strict, df_text, flags = _read_frames(
         utf8_path, delimiter, notes, quote_char=quote_char, has_header=has_header
     )
@@ -538,6 +578,16 @@ def _inspect_utf8(
         notes.append(
             "INTEGRIDADE: transcode usou errors='replace' (byte inválido no encoding "
             "detectado); algum caractere pode ter sido alterado."
+        )
+    if transcode_flags.get("blank_lines_removed"):
+        notes.append(
+            f"{transcode_flags['blank_lines_removed']} linha(s) em branco removida(s) da "
+            "cópia de leitura (o parser as contaria como registros nulos)."
+        )
+    if undefined_cp1252_bytes:
+        notes.append(
+            f"{undefined_cp1252_bytes} byte(s) indefinido(s) em cp1252 decodificado(s) como "
+            "latin-1 (mapeamento byte→codepoint sem perda; caractere de controle na origem)."
         )
 
     if structure["ragged"]:

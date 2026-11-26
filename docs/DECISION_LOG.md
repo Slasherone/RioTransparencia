@@ -133,3 +133,20 @@ Correção monetária usa o número-índice do IPCA (SIDRA 1737, variável 2266,
 dez/1993=100), nunca a variação percentual (variável 63). A série é coletada e versionada com
 SHA-256, o fator é calculado em consulta e o mês de referência é declarado no resultado. Correção é
 opcional e jamais obrigatória.
+
+## D044 — 2026-11-26 — `MATRICULA` é texto, nunca inteiro
+Medido nas 70 competências: 49.008 (202111) e 43.691 (202610) matrículas têm zero à esquerda, e
+202405 tem 1 registro em 213.892 com matrícula malformada (dígitos + `-`), o que faz o Polars
+inferir `String` só naquela competência. Ler como inteiro funde identificadores distintos (714 e
+528 colisões nas duas competências medidas). Decisão: `MATRICULA` é string em todo o pipeline
+(inclusive na chave e na linhagem), sem normalização de zeros; o valor malformado é preservado e
+marcado como diagnóstico, nunca corrigido. `leading_zero_int` na inspeção sinaliza a condição.
+
+## D045 — 2026-11-26 — Linhas em branco e bytes indefinidos não viram dado
+Duas condições reais da fonte: 810 linhas em branco em 9 competências (o Polars as contava como
+registros nulos, inflando a contagem) e 2 competências com bytes indefinidos em cp1252
+(`0x81`/`0x8D`/`0x8F`/`0x90`/`0x9D`). Decisão: a **cópia de leitura** (nunca o arquivo bruto)
+remove linhas em branco, contando-as, e a detecção de encoding valida o arquivo inteiro e cai para
+`latin-1` (mapeamento byte→codepoint sem perda) quando cp1252 falha. `errors="replace"` continua
+proibido: se ocorrer, `encoding_clean=false`. Consequência: 70/70 competências com
+`integrity_ok=true` e nenhum caractere substituído.

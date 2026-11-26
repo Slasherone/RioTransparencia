@@ -313,6 +313,46 @@ def test_decimal_br_plain_cobre_formato_sem_milhar(csv_a, tmp_path):
     assert valor2["patterns"]["decimal_br"] == 1.0
 
 
+def test_inspect_remove_linhas_em_branco_sem_virar_registro(tmp_path):
+    """Linhas em branco no meio do arquivo não podem virar registros nulos.
+
+    Medido na fonte: 202207 tem 385 linhas em branco; o Polars as contava como
+    linhas de dados e a inspeção reprovava a contagem.
+    """
+    conteudo = "A;B\n1;2\n\n3;4\n\n\n5;6\n"
+    arquivo = tmp_path / "brancos.csv"
+    arquivo.write_bytes(conteudo.encode("cp1252"))
+    payload = inspect_csv(arquivo, competencia="202207", tmp_dir=tmp_path)
+
+    assert payload["structure"]["blank_lines"] == 3
+    assert payload["rows"] == 3
+    assert payload["rows_expected"] == 3
+    assert payload["integrity_ok"] is True
+    assert any("em branco" in nota for nota in payload["notes"])
+
+
+def test_inspect_byte_indefinido_cp1252_cai_para_latin1_sem_perda(tmp_path):
+    """Byte indefinido em cp1252 (0x81) não pode ser substituído por U+FFFD."""
+    arquivo = tmp_path / "byte_invalido.csv"
+    arquivo.write_bytes(b"A;B\r\n1;" + b"\x81" + b"texto\r\n2;ok\r\n")
+    payload = inspect_csv(arquivo, tmp_dir=tmp_path)
+
+    assert payload["format"]["encoding"] == "latin-1"
+    assert payload["format"]["encoding_method"] == "fallback"
+    assert payload["integrity_checks"]["encoding_clean"] is True
+    assert payload["rows"] == 2
+    assert any("indefinido" in nota for nota in payload["notes"])
+
+
+def test_inspect_sinaliza_zero_a_esquerda(tmp_path):
+    """Zero à esquerda marca identificador que não pode ser convertido em número."""
+    linhas = ["MATRICULA;VALOR", "0123;1,00", "123;2,00", "00456;3,00"]
+    arquivo = _escrever(tmp_path / "zeros.csv", linhas)
+    payload = inspect_csv(arquivo, tmp_dir=tmp_path)
+    col = {c["name"]: c for c in payload["columns"]}["MATRICULA"]
+    assert col["patterns"]["leading_zero_int"] == pytest.approx(2 / 3, abs=1e-6)
+
+
 def test_compare_inspections(csv_a, csv_b, tmp_path):
     payload_a = inspect_csv(csv_a, competencia="202111", tmp_dir=tmp_path)
     payload_b = inspect_csv(csv_b, competencia="202211", tmp_dir=tmp_path)
