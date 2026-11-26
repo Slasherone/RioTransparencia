@@ -1,0 +1,23 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+.pytest_cache/
+.ruff_cache/
+build/
+dist/
+
+# Dados locais: volume grande e dados pessoais — nunca versionar
+data/
+
+# Ambiente
+.env
+.env.local
+
+# Sistema / editor
+Thumbs.db
+.DS_Store
+
+# Logs soltos
+*.log

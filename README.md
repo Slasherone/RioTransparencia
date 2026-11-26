@@ -1,1 +1,44 @@
-# RioTransparencia
+# Rio Transparência
+
+Plataforma **local** de Business Intelligence, análise e investigação da folha de pagamento da
+Prefeitura do Rio de Janeiro.
+
+- Fonte oficial: <https://jeap.rio.rj.gov.br/contrachequeapi/transparencia>
+- Processamento 100% local: nenhum dado pessoal sai desta máquina.
+- Ferramenta de análise e investigação: remunerações elevadas, anomalias estatísticas e
+  possíveis extrapolações de teto são **hipóteses investigativas**, não conclusões de
+  irregularidade.
+
+## Stack
+
+Python 3.11+ · FastAPI · Pydantic · Polars · DuckDB · Parquet · SQLite · HTML/CSS/JS · Apache ECharts
+
+## Início rápido (Windows)
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\setup.ps1        # cria o ambiente virtual e instala as dependências
+powershell -ExecutionPolicy Bypass -File .\scripts\run_backend.ps1  # API em http://127.0.0.1:8000 (docs em /docs)
+powershell -ExecutionPolicy Bypass -File .\scripts\run_tests.ps1    # suíte de testes
+```
+
+> Se a política de execução de scripts do Windows estiver habilitada, os comandos podem ser
+> chamados diretamente como `.\scripts\setup.ps1`. O `Bypass` acima vale apenas para o
+> processo, sem alterar a configuração do sistema.
+
+## Estrutura
+
+```text
+src/riotransparencia/   # backend, ingestão, ETL, analítica
+web/                    # frontend estático
+tests/                  # testes automatizados
+scripts/                # automação PowerShell
+docs/                   # documentação e decisões
+data/                   # dados locais (fora do Git)
+```
+
+## Documentação
+
+- `instrucoes_projeto.md` — especificação funcional completa.
+- `AGENTS.md` — regras obrigatórias para agentes de IA neste repositório.
+- `docs/DECISION_LOG.md` — decisões técnicas registradas.
+- `PROJECT_STATUS.md` — progresso e pendências.
