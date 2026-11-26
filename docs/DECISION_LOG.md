@@ -202,3 +202,20 @@ métricas **separadas** para o gráfico de maiores pagamentos. O contrato expõe
 `rotulo_semantica`, `n` e `n_registros_top1/5/10`, porque empates no limiar entram inteiros.
 202610 (`folha_mensal`): 6,00% / 17,47% / 27,18% (antes 0,015% / 0,069% / 0,131%). A unidade é
 registro de pagamento, nunca pessoa.
+
+## D053 — 2026-11-26 — `mapeamento_ua` v001 por prefixo, com confiança explícita
+Pesquisa em fontes oficiais (`docs/REFERENCIAS_EXTERNAS.md` §4) mostrou que `SIGLA_UA` **não usa as
+siglas do SICI**: é vocabulário do sistema de folha, com 226 prefixos e 9.139 unidades, sem
+dicionário público. Decisão: o mapeamento é **nosso**, versionado e por prefixo, com `confianca`
+(`alta|media|baixa`) e `base` (rótulo que nomeia o órgão, árvore pública, SICI, decreto ou
+inferência). `SMS`, `FUNPREVI (SMS)`, `FUNPREVI (SME)`, `COMLURB`, `RS` e `GM` entram como alta;
+`FP`, `PG` e `SUB` como média; `E` e `S` entram **somente** como classificação própria sinalizada
+(`inferida: true`), nunca como fato; `AS`, `SC` e `CVL` ficam `nao_mapeado`. O recorte "Saúde" do
+produto declara quais prefixos inclui e se algum é inferido. `SIGLA_UA` mede **lotação em UA**, não
+força de trabalho do órgão, e a estrutura mudou ao menos três vezes no período coberto.
+
+## D054 — 2026-11-26 — Agendamento e inspeção incremental ficam como decisão futura
+Por decisão do usuário, **não** se cria tarefa no Agendador de Tarefas nesta fase. A coleta é
+manual, e a otimização para inspecionar apenas competências novas/alteradas fica registrada como
+melhoria pendente (`docs/OPERATIONS.md` §3). Motivo: a inspeção atual relê as 70 competências
+(~1,7 GB) a cada execução, o que seria desperdício em regime diário.

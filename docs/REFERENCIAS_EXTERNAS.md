@@ -92,7 +92,45 @@ TETO` é um desconto reportado, não o teto.
   que a imponha.
 - Confiança: **alta** (dados da API oficial do IBGE, com metadados de período).
 
-## 4. Lacunas e quem poderia respondê-las
+## 4. `SIGLA_UA`: vocabulário próprio, não o do SICI (pesquisa 2026-11-26)
+
+**Achado crítico:** o SICI (Sistema Integrado de Codificação Institucional, Casa Civil/IplanRio)
+publica 60 órgãos com código e sigla oficial (`1851=RIOSAÚDE`, `3931=GM-RIO`, `4351=COMLURB`,
+`1800=SMS`, `1600=SME`, `2200=PGM`…). **Nenhuma dessas siglas aparece como prefixo de
+`SIGLA_UA`** — o CSV usa um vocabulário próprio do sistema de folha, sem dicionário público,
+com 226 prefixos e 9.139 unidades.
+
+Evidência estrutural (forte): a **interface pública de consulta por órgão** expõe uma árvore de
+**5.426 UAs** com nomes por extenso, e o caminho confere com o CSV em dois casos verificáveis:
+`RS/PRE/NG-HMRG` ↔ RioSaúde → Presidência → "Núcleo de Gestão do Hospital Municipal Ronaldo
+Gazolla"; `GM/IG/...` ↔ Guarda Municipal → "Inspetoria Geral". A interface mostra **apenas nomes**,
+nunca a sigla, então não é possível derivar o mapa completo por leitura da tela.
+
+| prefixo | leitura | área | confiança | base |
+| --- | --- | --- | --- | --- |
+| `SMS`, `FUNPREVI (SMS)` | Secretaria Municipal de Saúde | Saúde | **alta** (o próprio rótulo nomeia) | ~7% das linhas |
+| `FUNPREVI (SME)` | Secretaria Municipal de Educação | Educação | **alta** (rótulo) | 24,7% |
+| `COMLURB` | Companhia Municipal de Limpeza Urbana | Outros | **alta** (nome = sigla) | 9,8% |
+| `RS` | RioSaúde | Saúde | **alta** | árvore pública + SICI |
+| `GM` | Guarda Municipal | Administração/Segurança | **alta** | árvore pública + SICI |
+| `FP`, `PG`, `SUB` | FPJ, PGM, Subprefeituras | Outros/Administração | média (sigla do CSV difere da oficial) | SICI/decretos |
+| `E` | rede escolar (SME) | Educação | **baixa-média — inferência** | 2.023 unidades, sem documento |
+| `S` | rede de saúde (SMS) | Saúde | **baixa-média — inferência** | 1.478 unidades, sem documento |
+| `AS`, `SC`, `CVL` | **não mapeado** | — | — | nenhuma correspondência |
+
+Ressalvas obrigatórias:
+
+- `SIGLA_UA` é caminho de **UA**, não de órgão: o Hospital Municipal Ronaldo Gazolla aparece como
+  UA da SMS **e** da RioSaúde. Contar linhas por prefixo mede lotação em UA, não força de trabalho.
+- A estrutura mudou ao menos três vezes no período (Decretos 48.340/2021, 53.302/2023,
+  58.003 e 58.515/2026): um prefixo pode significar órgãos diferentes em competências diferentes.
+- `E` e `S` só podem entrar como **classificação própria, sinalizada**, nunca como fato oficial.
+
+**Para fechar a lacuna:** pedido SIC/LAI à Casa Civil/CGGI pelo export da árvore de UAs do SICI
+(código, sigla completa, sigla reduzida, UA superior, ato e vigência) — cobre os 226 prefixos e a
+dimensão temporal de uma vez.
+
+## 5. Lacunas e quem poderia respondê-las
 
 | Lacuna | Órgão |
 | --- | --- |
@@ -104,7 +142,7 @@ TETO` é um desconto reportado, não o teto.
 | Base de cálculo de "excedente de teto" | Casa Civil / PGM / IplanRio |
 | Subteto de procuradores | PGM-Rio |
 
-## 5. Fontes consultadas
+## 6. Fontes consultadas
 
 - Catálogo: <https://jeap.rio.rj.gov.br/contrachequeapi/transparencia>
 - Portal da Transparência: <https://transparencia.prefeitura.rio/> · `/servidor-municipal/` · `/perguntas-frequentes/` · `/dados-abertos/`
@@ -119,3 +157,13 @@ TETO` é um desconto reportado, não o teto.
 Trechos de TCMRio, RioSaúde e Controladoria foram obtidos por *snippet* de busca
 (PDF não legível pela ferramenta) e estão identificados como tal no corpo do
 documento.
+
+Fontes adicionais da §4 (SIGLA_UA), consultadas em 2026-11-26:
+
+- SICI — glossário e árvore de 60 órgãos: <https://sici.rio.rj.gov.br>
+- Interface pública de consulta por órgão (árvore de 5.426 UAs, 60 órgãos):
+  <https://contrachequeapi.rio.gov.br/contrachequeapi/transparencia>
+- Decretos de estrutura: 48.340/2021; 48.610/2021 (alterado pelo 58.077/2026);
+  53.302/2023; 58.003/2026; 58.515/2026 (PDF em `controladoria.prefeitura.rio`)
+- Hospital Federal do Andaraí municipalizado:
+  <https://www.gov.br/saude/pt-br/composicao/saes/dgh/hfa>
