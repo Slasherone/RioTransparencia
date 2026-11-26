@@ -79,29 +79,30 @@ def ensure_schema(conn: sqlite3.Connection) -> None:
 
 
 def upsert_file(conn: sqlite3.Connection, *, url: str, competencia: str) -> int:
-    """Garante a linha em ``files`` para a URL (idempotente). Retorna o id.
+    """Garante a linha em ``files`` para a URL (idempotente e à prova de corrida).
 
-    Se a competência registrada divergir (ex.: fonte renomeou), atualiza.
+    Usa ``INSERT ... ON CONFLICT`` em vez de SELECT+INSERT: duas execuções
+    simultâneas não geram ``UNIQUE constraint failed``. A competência só é
+    reescrita se de fato mudou (a fonte pode renomear).
     """
     now = utcnow_iso()
-    row = conn.execute("SELECT id, competencia FROM files WHERE url = ?", (url,)).fetchone()
-    if row is not None:
-        if _as_str(row, "competencia") != competencia:
-            conn.execute(
-                "UPDATE files SET competencia = ?, updated_at = ? WHERE id = ?",
-                (competencia, now, _as_int(row, "id")),
-            )
-            conn.commit()
-        return _as_int(row, "id")
-    cursor = conn.execute(
+    row = conn.execute(
         """
         INSERT INTO files (url, competencia, status, created_at, updated_at)
         VALUES (?, ?, 'pending', ?, ?)
+        ON CONFLICT (url) DO UPDATE SET
+            competencia = excluded.competencia,
+            updated_at  = CASE
+                              WHEN files.competencia <> excluded.competencia
+                              THEN excluded.updated_at
+                              ELSE files.updated_at
+                          END
+        RETURNING id
         """,
         (url, competencia, now, now),
-    )
+    ).fetchone()
     conn.commit()
-    return int(cursor.lastrowid or 0)
+    return int(row["id"])
 
 
 def get_file_by_url(conn: sqlite3.Connection, url: str) -> sqlite3.Row | None:

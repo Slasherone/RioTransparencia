@@ -24,12 +24,19 @@ _BASE_DDL = [
 
 
 def get_conn() -> sqlite3.Connection:
-    """Conexão nova com o banco operacional (linha como ``sqlite3.Row``)."""
+    """Conexão nova com o banco operacional (linha como ``sqlite3.Row``).
+
+    ``busy_timeout`` alto + WAL: coleta manual e tarefa agendada podem rodar ao
+    mesmo tempo (ou duas execuções manuais) sem ``database is locked``.
+    """
     settings = get_settings()
     settings.ensure_dirs()
-    conn = sqlite3.connect(settings.db_path)
+    conn = sqlite3.connect(settings.db_path, timeout=15)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys=ON")
+    conn.execute("PRAGMA busy_timeout=15000")
+    conn.execute("PRAGMA journal_mode=WAL")
+    conn.execute("PRAGMA synchronous=NORMAL")
     return conn
 
 
