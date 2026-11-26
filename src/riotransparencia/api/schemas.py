@@ -8,7 +8,7 @@ schema (por exemplo, "MATRICULA" em ``MissingColuna``), nunca como valores.
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -233,3 +233,178 @@ class ProblemDetail(_Modelo):
     detalhe: str
     campo: str | None = None
     correlation_id: str
+
+
+# ===========================================================================
+# Analíticos (Fase 4) — envelope de proveniência obrigatório (D019, §10.3)
+# ===========================================================================
+# Todos os valores monetários saem como string decimal: ``DECIMAL`` do DuckDB
+# é serializado sem passar por float, preservando centavos. Rotas agregadas
+# (resumo, serie, distribuicao, concentracao, composicao) **não** têm campos
+# ``nome``/``matricula``; apenas o ranking é a porta detalhada (D023).
+
+
+class EnvelopeConjunto(_Modelo):
+    """Conjunto de folha que define o recorte (D026/D046/D049)."""
+
+    id: str
+    versao: int
+
+
+class Envelope(_Modelo):
+    """Proveniência mínima de toda resposta analítica (D019)."""
+
+    fontes: list[str] = Field(
+        description="Arquivos oficiais que alimentam o recorte (ex.: ArquivoTC202610.csv)."
+    )
+    competencias: list[str] = Field(description="Competências incluídas, em ordem crescente.")
+    conjunto: EnvelopeConjunto | None = Field(
+        default=None,
+        description="Conjunto de folha do recorte; null quando a rota cruza conjuntos.",
+    )
+    etl_run_ids: list[str] = Field(description="Builds publicados que alimentam o recorte.")
+    gerado_em: str
+    filtros: dict[str, Any] = Field(default_factory=dict)
+    limitacoes: list[str] = Field(default_factory=list)
+
+
+class ResumoResponse(_Modelo):
+    """``GET /api/analytics/resumo`` — agregados de uma competência."""
+
+    competencia: str
+    registros: int
+    matriculas_distintas: int
+    soma_bruto: str
+    soma_liquido: str
+    media_bruta: str
+    mediana_bruta: str | None
+    p75_bruta: str | None
+    p90_bruta: str | None
+    p95_bruta: str | None
+    p99_bruta: str | None
+    minimo_bruto: str | None
+    maximo_bruto: str | None
+    registros_liquido_negativo: int
+    registros_chave_multipla: int
+    envelope: Envelope
+    avisos: list[str] = Field(default_factory=list)
+
+
+class SeriePonto(_Modelo):
+    """Um ponto da série histórica; ``valor`` é inteiro ou string monetária."""
+
+    competencia: str
+    valor: int | str
+
+
+class SerieResponse(_Modelo):
+    """``GET /api/analytics/serie`` — série por competência e conjunto."""
+
+    metrica: str
+    pontos: list[SeriePonto]
+    envelope: Envelope
+    avisos: list[str] = Field(default_factory=list)
+
+
+class FaixaDistribuicao(_Modelo):
+    """Contagem de registros dentro de uma faixa de valor bruto."""
+
+    rotulo: str
+    minimo: str | None = None
+    maximo: str | None = None
+    registros: int
+    participacao: float
+
+
+class PercentisDistribuicao(_Modelo):
+    """Percentis do valor bruto (quantile_cont do DuckDB)."""
+
+    p10: str | None
+    p25: str | None
+    p50: str | None
+    p75: str | None
+    p90: str | None
+    p95: str | None
+    p99: str | None
+
+
+class DistribuicaoResponse(_Modelo):
+    """``GET /api/analytics/distribuicao`` — faixas de valor e percentis."""
+
+    faixas: list[FaixaDistribuicao]
+    percentis: PercentisDistribuicao
+    envelope: Envelope
+    avisos: list[str] = Field(default_factory=list)
+
+
+class RankingItem(_Modelo):
+    """Registro individual do ranking — **porta detalhada** (D023)."""
+
+    posicao: int
+    nome: str
+    matricula: str
+    sigla_ua: str
+    tipo_folha: str
+    valor_bruto: str
+    valor_liquido: str
+    registros_na_chave: int
+
+
+class RankingResponse(_Modelo):
+    """``GET /api/analytics/ranking`` — porta detalhada, uso estritamente local."""
+
+    itens: list[RankingItem]
+    envelope: Envelope
+    avisos: list[str] = Field(default_factory=list)
+
+
+class LorenzPonto(_Modelo):
+    """Ponto da curva de Lorenz (fração da população × fração da renda)."""
+
+    fracao_populacao: float
+    fracao_renda: float
+
+
+class ConcentracaoResponse(_Modelo):
+    """``GET /api/analytics/concentracao`` — sobre registros, não pessoas."""
+
+    top1_pct: float
+    top5_pct: float
+    top10_pct: float
+    gini: float
+    lorenz: list[LorenzPonto]
+    envelope: Envelope
+    avisos: list[str] = Field(default_factory=list)
+
+
+class ComposicaoTipo(_Modelo):
+    """Participação de um tipo de folha na competência."""
+
+    tipo_folha: str
+    registros: int
+    soma_bruto: str
+    participacao: float
+    conjunto_id: str | None = None
+
+
+class ComposicaoResponse(_Modelo):
+    """``GET /api/analytics/composicao`` — todos os tipos, com o conjunto de cada um."""
+
+    tipos: list[ComposicaoTipo]
+    envelope: Envelope
+    avisos: list[str] = Field(default_factory=list)
+
+
+class EvolucaoTipoSerie(_Modelo):
+    """Série de um tipo de folha."""
+
+    tipo_folha: str
+    pontos: list[SeriePonto]
+
+
+class EvolucaoTipoResponse(_Modelo):
+    """``GET /api/analytics/evolucao-tipo`` — comparação entre tipos."""
+
+    series: list[EvolucaoTipoSerie]
+    envelope: Envelope
+    avisos: list[str] = Field(default_factory=list)

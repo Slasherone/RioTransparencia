@@ -143,8 +143,22 @@ agregados (nunca nome, matrícula ou valor individual):
 | `/api/competencias/{AAAAMM}` | detalhe: URL, ETag, Last-Modified, inspeção completa, histórico de tentativas |
 | `/api/atualizacoes?limit=&offset=` | histórico de coletas paginado |
 | `/api/qualidade` | por competência e global: `missing` por coluna, duplicidades, `integrity_checks` |
+| `/api/analytics/resumo` | competência + conjunto: registros, matrículas, somas, média/mediana/percentis |
+| `/api/analytics/serie` | série por competência (registros, bruto, líquido, média, mediana) |
+| `/api/analytics/distribuicao` | faixas de remuneração + percentis |
+| `/api/analytics/ranking` | **porta detalhada**: top N com nome/matrícula (uso local, D023) |
+| `/api/analytics/concentracao` | top 1/5/10%, Gini e curva de Lorenz (sobre registros) |
+| `/api/analytics/composicao` | por `TIPO_FOLHA`, com o conjunto a que pertence |
+| `/api/analytics/evolucao-tipo` | série por tipo de folha (até 5 tipos) |
 
-- SQLite é aberto em `mode=ro` + `PRAGMA query_only`; a API nunca migra schema.
+Todas as rotas analíticas devolvem `envelope` de proveniência (fontes,
+competências, `conjunto@versão`, `etl_run_id`, filtros, limitações) e `avisos`.
+Valores monetários trafegam como **string decimal**; o float só existe na
+exibição. O frontend é servido na mesma origem (`/`), sem CDN nem requisição
+externa.
+
+- SQLite é aberto em `mode=ro` + `PRAGMA query_only`; as consultas analíticas
+  usam as views DuckDB do ETL (nunca cópia dos Parquet).
 - Falta de arquivo/JSON corrompido não derruba a rota: o campo `avisos` explica.
 - Cache em memória de 5 s para as inspeções (invalidação por `mtime`).
 - Respostas **não** incluem dados pessoais; rota detalhada de registros exigirá

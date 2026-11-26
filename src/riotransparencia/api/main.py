@@ -3,16 +3,24 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
 
 from riotransparencia import APP_NAME, APP_VERSION
 from riotransparencia.api.errors import registrar_handlers
-from riotransparencia.api.routers import atualizacoes, competencias, qualidade
+from riotransparencia.api.routers import analytics, atualizacoes, competencias, qualidade
+from riotransparencia.api.services.analytics import AnalyticsService
 from riotransparencia.api.services.metadata import MetadataService
 from riotransparencia.core.config import Settings, get_settings
 from riotransparencia.core.logging import setup_logging
+
+
+def web_dir() -> Path:
+    """Diretório do frontend estático (``web/`` na raiz do repositório)."""
+    return Path(__file__).resolve().parents[3] / "web"
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -22,9 +30,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     settings.ensure_dirs()
 
     service = MetadataService(settings)
+    analytics_service = AnalyticsService(settings)
 
     app = FastAPI(title=APP_NAME, version=APP_VERSION)
     app.state.metadata_service = service
+    app.state.analytics_service = analytics_service
     app.add_middleware(
         CORSMiddleware,
         allow_origins=[
@@ -61,6 +71,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(competencias.router, prefix="/api")
     app.include_router(atualizacoes.router, prefix="/api")
     app.include_router(qualidade.router, prefix="/api")
+    app.include_router(analytics.router, prefix="/api")
+
+    # Frontend estático servido pela própria API (mesma origem, sem CORS).
+    # O mount fica por último para que /api/* sempre tenha precedência.
+    frontend = web_dir()
+    if frontend.is_dir():
+        app.mount("/", StaticFiles(directory=frontend, html=True), name="web")
 
     return app
 
