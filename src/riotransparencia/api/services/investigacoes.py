@@ -683,7 +683,22 @@ class InvestigacoesService:
     def _dossie_csv(self, detalhe: InvestigacaoDetalhe) -> str:
         buffer = io.StringIO(newline="")
         writer = csv.writer(buffer)
-        writer.writerow(["secao", "id", "campo1", "campo2", "campo3", "campo4", "campo5", "campo6"])
+        writer.writerow(
+            [
+                "secao",
+                "id",
+                "campo1",
+                "campo2",
+                "campo3",
+                "campo4",
+                "campo5",
+                "campo6",
+                "campo7",
+                "campo8",
+                "campo9",
+                "campo10",
+            ]
+        )
         writer.writerow(
             [
                 "investigacao",
@@ -722,6 +737,10 @@ class InvestigacoesService:
                     ev.source_line or "",
                     ev.status_revalidacao,
                     _csv_safe(ev.criterio or ""),
+                    _csv_safe(ev.resultado or ""),
+                    _csv_safe(ev.base_versao or ""),
+                    _csv_safe(ev.etl_run_id or ""),
+                    ev.revalidado_sha256 or "",
                 ]
             )
         for comentario in detalhe.comentarios:
@@ -742,10 +761,14 @@ class InvestigacoesService:
                 [
                     "documento",
                     documento.id,
-                    documento.titulo,
-                    documento.caminho,
+                    _csv_safe(documento.titulo),
+                    _csv_safe(documento.caminho),
                     documento.sha256 or "",
-                    documento.descricao or "",
+                    _csv_safe(documento.descricao or ""),
+                    "",
+                    "",
+                    "",
+                    "",
                     "",
                     "",
                 ]
@@ -755,11 +778,15 @@ class InvestigacoesService:
                 [
                     "historico",
                     historico.id,
-                    historico.campo,
-                    historico.valor_anterior or "",
-                    historico.valor_novo or "",
-                    historico.autor or "",
+                    _csv_safe(historico.campo),
+                    _csv_safe(historico.valor_anterior or ""),
+                    _csv_safe(historico.valor_novo or ""),
+                    _csv_safe(historico.autor or ""),
                     historico.created_at,
+                    "",
+                    "",
+                    "",
+                    "",
                     "",
                 ]
             )

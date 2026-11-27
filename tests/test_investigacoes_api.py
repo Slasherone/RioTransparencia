@@ -225,6 +225,13 @@ def test_documento_metadados_e_caminho_relativo(cliente) -> None:
     assert docs.status_code == 422
     assert docs.json()["campo"] == "caminho"
 
+    traversal = cliente.post(
+        f"/api/investigacoes/{criada['id']}/documentos",
+        json={"titulo": "Traversal", "caminho": "data/reports/../raw/ArquivoTC202601.csv"},
+    )
+    assert traversal.status_code == 422
+    assert traversal.json()["campo"] == "caminho"
+
 
 def test_atualizacao_nula_e_rejeitada(cliente) -> None:
     criada = _criar(cliente)
@@ -267,6 +274,9 @@ def test_dossie_html_csv_e_pdf(cliente) -> None:
             "arquivo_sha256": sha,
             "source_line": 2,
             "criterio": "teste",
+            "resultado": "conferido",
+            "base_versao": "folha_mensal@1",
+            "etl_run_id": "run-sintetico",
         },
     )
 
@@ -287,6 +297,8 @@ def test_dossie_html_csv_e_pdf(cliente) -> None:
     assert csv_resp.headers["content-type"].startswith("text/csv")
     assert "investigacao,1" in csv_resp.text
     assert "evidencia" in csv_resp.text
+    assert "folha_mensal@1" in csv_resp.text
+    assert "run-sintetico" in csv_resp.text
 
     pdf = cliente.get(f"/api/investigacoes/{criada['id']}/dossie?formato=pdf")
     if pdf.status_code == 200:
@@ -375,6 +387,10 @@ def test_banco_sem_tabelas_de_ingestao_nao_derruba(tmp_path) -> None:
     assert revalidar.status_code == 503
     assert "base_sem_tabelas" in revalidar.json()["avisos"]
 
+    sha = client.get("/api/investigacoes/sha-atual?competencia=202601").json()
+    assert sha["disponivel"] is False
+    assert sha["aviso"] == "base_sem_tabelas"
+
 
 def test_sha_em_maiusculas_e_normalizado(cliente) -> None:
     criada = _criar(cliente)
@@ -411,6 +427,16 @@ def test_revalidar_sem_sha_e_competencia_invalida(cliente) -> None:
     assert invalida.status_code == 422
     assert invalida.json()["campo"] == "competencia"
 
+    sem_sha = cliente.post(
+        f"/api/investigacoes/{criada['id']}/evidencias",
+        json={"titulo": "Sem SHA", "competencia": "202601"},
+    ).json()
+    resposta = cliente.post(
+        f"/api/investigacoes/{criada['id']}/evidencias/{sem_sha['id']}/revalidar"
+    )
+    assert resposta.status_code == 422
+    assert resposta.json()["campo"] == "arquivo_sha256"
+
 
 def test_dossie_404_e_impactos_vazio(cliente) -> None:
     assert cliente.get("/api/investigacoes/999/dossie").status_code == 404
@@ -419,10 +445,36 @@ def test_dossie_404_e_impactos_vazio(cliente) -> None:
     assert impactos["total_evidencias"] == 0
 
 
+def test_no_store_nas_rotas_de_investigacao(cliente) -> None:
+    criada = _criar(cliente)
+    urls = [
+        "/api/investigacoes",
+        f"/api/investigacoes/{criada['id']}",
+        "/api/investigacoes/impactos",
+        "/api/investigacoes/sha-atual?competencia=202601",
+        f"/api/investigacoes/{criada['id']}/dossie?formato=html",
+    ]
+    for url in urls:
+        resposta = cliente.get(url)
+        assert resposta.status_code == 200, url
+        assert resposta.headers.get("cache-control") == "no-store", url
+
+
 def test_csv_neutraliza_formula(cliente) -> None:
     criada = _criar(cliente, titulo="=HYPERLINK(1)", observacoes="@cmd")
+    cliente.post(
+        f"/api/investigacoes/{criada['id']}/documentos",
+        json={"titulo": "=DOC", "caminho": "data/reports/nota.txt"},
+    )
+    cliente.post(
+        f"/api/investigacoes/{criada['id']}/comentarios",
+        json={"texto": "+soma", "autor": "@autor"},
+    )
     csv_resp = cliente.get(f"/api/investigacoes/{criada['id']}/dossie?formato=csv")
     assert csv_resp.status_code == 200
     assert "'=HYPERLINK(1)" in csv_resp.text
     assert "'@cmd" in csv_resp.text
+    assert "'=DOC" in csv_resp.text
+    assert "'@autor" in csv_resp.text
+    assert "'+soma" in csv_resp.text
 

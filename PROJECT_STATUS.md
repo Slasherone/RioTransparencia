@@ -137,7 +137,7 @@ configuráveis e Central de Inteligência. Depois: Fase 8 (qualidade/documentaç
 - [x] **Frontend:** rota `#/investigacoes`, lista com KPIs/filtros, criação em drawer, detalhe,
       edição, evidências com “Usar SHA atual” e “Revalidar”, comentários, documentos e dossiê.
       Somente o ID interno vai para a URL; conteúdo humano não é persistido no navegador.
-- [x] **Testes:** 19 novos testes de API/schema; suíte total em **393 passando**; `ruff` limpo.
+- [x] **Testes:** 20 novos testes de API/schema; suíte total em **394 passando**; `ruff` limpo.
 - [x] **Validação em navegador (base sintética em `data/tmp/qa_invest`):** detalhe com impacto,
       revalidação explícita, botões HTML/CSV, PDF desabilitado com explicação e zero erro de
       console não esperado.
@@ -197,7 +197,7 @@ configuráveis e Central de Inteligência. Depois: Fase 8 (qualidade/documentaç
 
 ## Testes e qualidade
 
-- `pytest tests`: **393 passando**; `ruff check src tests` limpo.
+- `pytest tests`: **394 passando**; `ruff check src tests` limpo.
 - Cobertura: ingestão, ETL (T01–T33), API de metadados, analítica (resumo a perfil), comparação,
   timeline, IPCA (parsing/fator/armazenamento/fallback), configurações versionadas, investigações
   (CRUD, evidências, revalidação, impacto, dossiê), recuperação de sessão DuckDB, base/health e

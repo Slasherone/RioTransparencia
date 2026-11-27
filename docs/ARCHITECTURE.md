@@ -829,8 +829,9 @@ reprocessamento — nunca resultado parcial silencioso.
 | `files` | estado atual por URL | existe |
 | `download_history` | tentativas de coleta | existe |
 | `file_versions` | histórico de versões por SHA | **proposto** (§5.2) |
-| `etl_runs` | execuções (parse/build/validate), versões, status, duração | proposto |
-| `parquet_builds` | build publicado por competência, hashes, fingerprint | proposto |
+| `etl_runs` | execuções (parse/build/validate), versões, status, duração | **existe** |
+| `etl_competencia` | resultado por competência: SHA do arquivo, build, linhas, status | **existe** |
+| `parquet_builds` | build publicado por competência, hashes, fingerprint | **parcial**: `etl_competencia` registra o build corrente |
 | `quality_reports` | ponteiro para relatório JSON + resumo | proposto |
 | `change_events` | mudanças detectadas (fonte, rebuild, diff agregado) | proposto |
 | `mapping_registry` | versões de mapeamento, SHA, status, aprovação | proposto |

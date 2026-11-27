@@ -228,3 +228,8 @@ externa.
   capturas de tela ou HAR com terceiros.
 - A interface nunca coloca matrícula no hash da URL, em `localStorage` ou em
   `sessionStorage`; o identificador só existe no corpo da resposta local.
+- Mantenha o backend em `127.0.0.1` (script padrão). Não use `--host 0.0.0.0`
+  sem controle de acesso: o módulo de investigações não tem autenticação.
+- Comentários, observações, conclusões e histórico de investigações também são
+  conteúdo operacional sensível e não devem ser copiados para issues, chats ou
+  capturas compartilhadas.
