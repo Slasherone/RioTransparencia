@@ -10,6 +10,7 @@ from riotransparencia.api.services.analytics import AnalyticsService
 from riotransparencia.api.services.configuracoes import ConfiguracoesService
 from riotransparencia.api.services.investigacoes import InvestigacoesService
 from riotransparencia.api.services.metadata import MetadataService
+from riotransparencia.api.services.monitoramento import MonitoramentoService
 
 
 def get_metadata_service(request: Request) -> MetadataService:
@@ -30,3 +31,8 @@ def get_configuracoes_service(request: Request) -> ConfiguracoesService:
 def get_investigacoes_service(request: Request) -> InvestigacoesService:
     """Serviço de investigações (SQLite operacional, uso local)."""
     return cast(InvestigacoesService, request.app.state.investigacoes_service)
+
+
+def get_monitoramento_service(request: Request) -> MonitoramentoService:
+    """Serviço de monitoramento/alertas/Central (SQLite + analytics local)."""
+    return cast(MonitoramentoService, request.app.state.monitoramento_service)

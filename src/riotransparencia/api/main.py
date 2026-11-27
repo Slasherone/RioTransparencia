@@ -17,12 +17,14 @@ from riotransparencia.api.routers import (
     competencias,
     configuracoes,
     investigacoes,
+    monitoramento,
     qualidade,
 )
 from riotransparencia.api.services.analytics import AnalyticsService
 from riotransparencia.api.services.configuracoes import ConfiguracoesService
 from riotransparencia.api.services.investigacoes import InvestigacoesService
 from riotransparencia.api.services.metadata import MetadataService
+from riotransparencia.api.services.monitoramento import MonitoramentoService
 from riotransparencia.core.config import Settings, get_settings
 from riotransparencia.core.logging import setup_logging
 
@@ -34,6 +36,7 @@ _DETAIL_PATHS = (
     "/api/analytics/ranking",
     "/api/analytics/anomalias/registros",
     "/api/investigacoes",
+    "/api/monitoramento",
 )
 
 
@@ -52,12 +55,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     analytics_service = AnalyticsService(settings)
     configuracoes_service = ConfiguracoesService(settings)
     investigacoes_service = InvestigacoesService(settings)
+    monitoramento_service = MonitoramentoService(
+        settings, analytics_service, service
+    )
 
     app = FastAPI(title=APP_NAME, version=APP_VERSION)
     app.state.metadata_service = service
     app.state.analytics_service = analytics_service
     app.state.configuracoes_service = configuracoes_service
     app.state.investigacoes_service = investigacoes_service
+    app.state.monitoramento_service = monitoramento_service
     app.state.settings = settings
     app.add_middleware(
         CORSMiddleware,
@@ -106,6 +113,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(analytics.router, prefix="/api")
     app.include_router(configuracoes.router, prefix="/api")
     app.include_router(investigacoes.router, prefix="/api")
+    app.include_router(monitoramento.router, prefix="/api")
 
     # Frontend estático servido pela própria API (mesma origem, sem CORS).
     # O mount fica por último para que /api/* sempre tenha precedência.

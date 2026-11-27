@@ -325,7 +325,56 @@ export function render(ctx) {
         <li><strong>Limites.</strong> O dossiê organiza hipóteses e referências: <strong>não é conclusão jurídica</strong>, não é acusação e não substitui revisão humana. Valor elevado, outlier ou possível extrapolação de teto <strong>não comprovam irregularidade</strong>; ausência de registro não confirma desligamento.</li>
       </ul>
 
-      <h2>18. Referências internas</h2>
+      <h2>18. Monitoramento, alertas e Central de Inteligência</h2>
+      <p>O módulo de <strong>Monitoramento</strong> reúne o estado operacional da base local, a variação institucional,
+        favoritos locais sensíveis, alertas versionados e suas regras. A <strong>Central de Inteligência</strong> compõe
+        achados já calculados pelo backend para orientar trabalho humano. Nenhuma dessas telas conclui irregularidade.</p>
+      <div class="table-wrap" style="margin:12px 0;border:1px solid var(--line-soft);border-radius:10px">
+        <table class="data-table">
+          <thead><tr><th scope="col">Componente</th><th scope="col">O que é</th><th scope="col">O que não é</th></tr></thead>
+          <tbody>
+            <tr>
+              <td class="strong">Fonte</td>
+              <td>Estado da cópia local: competências, lacunas entre mínimo e máximo, falhas de coleta na janela recente, falhas de ETL e competências sem inspeção ou com integridade reprovada.</td>
+              <td>Não é juízo sobre o órgão nem prova de irregularidade. Lacuna de arquivo e falha de coleta são registros distintos.</td>
+            </tr>
+            <tr>
+              <td class="strong">Institucional</td>
+              <td>Comparação da soma bruta e dos registros de cada órgão com a competência anterior, usando o <span class="mono">mapeamento_ua@1</span>.</td>
+              <td>Variação contábil <strong>não é irregularidade</strong>; o mapeamento é próprio e não oficial.</td>
+            </tr>
+            <tr>
+              <td class="strong">Favoritos e individual</td>
+              <td>Lista local de matrículas ou órgãos e um resumo da última competência (bruto, líquido e variação), calculado pelo backend.</td>
+              <td>Favorito não é vigilância automática nem conclusão sobre a pessoa; matrícula igual não prova mesma pessoa.</td>
+            </tr>
+            <tr>
+              <td class="strong">Alertas e regras</td>
+              <td>Quatro regras versionadas (<span class="mono">variacao_orgao</span>, <span class="mono">falha_coleta</span>, <span class="mono">falha_etl</span>, <span class="mono">qualidade_integridade</span>) avaliadas sob demanda, com severidade e status.</td>
+              <td>Alerta é sinal para revisão humana; severidade <span class="mono">alta</span> não é acusação nem irregularidade comprovada.</td>
+            </tr>
+            <tr>
+              <td class="strong">Central</td>
+              <td>Achados de variação institucional, faixa de supersalários, outliers por IQR e alertas novos, com critério, valor, referência, confiança, limitações e hipóteses.</td>
+              <td>Não é ranking de suspeitos nem conclusão automática. Ausência de achado não atesta regularidade.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <ul>
+        <li><strong>Regras versionadas.</strong> Salvar uma regra cria uma nova versão e registra o histórico local. Alertas já gerados preservam a versão com que foram avaliados: a alteração não reescreve o passado.</li>
+        <li><strong>Parâmetros.</strong> A variação institucional usa limiar percentual e mínimo de registros; as regras de falha usam janela em dias; a regra de qualidade não tem parâmetro numérico. O backend valida os limites e recusa valores fora da faixa.</li>
+        <li><strong>Confiança.</strong> Na Central, <span class="mono">alta</span>, <span class="mono">media</span> e <span class="mono">baixa</span> descrevem a qualidade do critério e da referência, não a gravidade de uma conduta.</li>
+        <li><strong>“Criar investigação”.</strong> O botão abre o drawer já preenchido com título, assunto, categoria e observações do achado ou alerta. A investigação é uma hipótese de trabalho; a URL leva apenas o ID interno.</li>
+        <li><strong>Privacidade dos favoritos.</strong> Matrícula é identificador pessoal e o módulo de favoritos é local e sensível. O alvo fica apenas no SQLite operacional local e é exibido mascarado; não vai para a URL, o armazenamento do navegador, logs, telemetria ou fontes externas.</li>
+        <li><strong>Limites.</strong> Variação, outlier, faixa de valor ou alerta <strong>não comprovam irregularidade</strong>. A leitura exige contexto, revisão humana e, quando cabível, investigação com evidências referenciadas.</li>
+      </ul>
+      <div class="callout callout-warn">
+        ${icon('alert', 'icon icon-sm')}
+        <span>O monitoramento operacional é um apoio à decisão. Ele não substitui a análise da fonte, não corrige os dados e não transforma sinal estatístico em conclusão.</span>
+      </div>
+
+      <h2>19. Referências internas</h2>
       <p><code>docs/DATA_SOURCES.md</code> §6 (grão, chave, identidade contábil, normalização, cobertura do mapeamento) · <code>docs/DECISION_LOG.md</code> D023, D042, D046, D048, D049, D053 · <code>docs/REFERENCIAS_EXTERNAS.md</code> §2 (teto) e §4 (mapeamento) · <code>docs/ARCHITECTURE.md</code> §12 · <code>docs/DATA_MODEL.md</code>. Esta página reproduz apenas agregados; nenhuma linha individual é citada.</p>
     </article>
 

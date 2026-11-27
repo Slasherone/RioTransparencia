@@ -352,5 +352,31 @@ sem essas bibliotecas, a rota correspondente responde **503** com aviso explíci
 desabilita o formato. O PDF é textual (sem gráficos/tabelas renderizadas); o Excel traz abas de
 identificação, evidências, comentários, documentos, histórico e limitações.
 
+## D068 — 2026-11-26 — Monitoramento operacional com favoritos, regras e alertas
+A Fase 7 acrescenta `favoritos`, `regras_alerta`, `regras_alerta_historico` e `alertas` ao SQLite
+operacional. Favoritos guardam apenas tipo (`matricula`/`orgao`), alvo e rótulo local; matrícula é
+dado pessoal e o painel individual reutiliza a porta detalhada existente. Regras são versionadas
+(`versao` incrementada a cada `PUT`) e têm histórico. Alertas são upsert por
+`(regra_chave, competencia, alvo)`, preservando o status (`novo|lido|arquivado`) em reavaliações.
+Nenhum alerta copia linha da folha.
+
+## D069 — 2026-11-26 — Avaliação de alertas por regras explícitas
+As regras padrão são: variação institucional por órgão (limiar percentual e mínimo de registros),
+falha de coleta (janela em dias), falha de ETL (janela em dias) e qualidade/integridade
+(`integrity_ok=false`). `POST /api/monitoramento/alertas/avaliar` avalia apenas regras ativas,
+compara a competência com a anterior quando aplicável e grava alertas com critério, valor
+observado, referência e severidade (`info|atencao|alta`). A avaliação é **sob demanda**; não há
+loop de fundo nem envio externo. Variação/alerta é sinal para revisão humana, não irregularidade.
+Alertas não são apagados automaticamente quando a condição desaparece: o status
+(`novo|lido|arquivado`) é manual e o histórico permanece.
+
+## D070 — 2026-11-26 — Central de Inteligência calculada, sem conclusões automáticas
+`GET /api/monitoramento/central` compõe achados sob demanda a partir de: variação institucional,
+supersalários (faixa >= R$ 50 mil), anomalias IQR, saúde da fonte e alertas novos. Cada achado
+traz critério, valor observado, referência, confiança, limitações, hipóteses e parâmetros para
+abrir uma investigação. A Central **não** persiste conclusões nem cria investigação sozinha: a
+ação explícita do operador abre o drawer pré-preenchido. Achado não é acusação.
+
+
 
 

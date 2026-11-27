@@ -12,8 +12,9 @@ from datetime import UTC, datetime
 
 from riotransparencia.core.config import Settings, get_settings
 from riotransparencia.db.investigacoes_schema import _DDL as _INVESTIGACOES_DDL
+from riotransparencia.db.monitoramento_schema import _DDL as _MONITORAMENTO_DDL
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 
 CONFIGURACOES_DDL = """
     CREATE TABLE IF NOT EXISTS configuracoes (
@@ -34,6 +35,7 @@ _BASE_DDL = [
     """,
     CONFIGURACOES_DDL,
     *_INVESTIGACOES_DDL,
+    *_MONITORAMENTO_DDL,
 ]
 
 

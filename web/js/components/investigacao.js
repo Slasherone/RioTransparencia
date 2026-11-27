@@ -609,18 +609,25 @@ export function detalheBodyHtml(detail, { operador = '' } = {}) {
 /* --------------------------------------------------------------------------
    Drawer de criação
    -------------------------------------------------------------------------- */
-function novaFormHtml() {
+function novaFormHtml(inicial = {}) {
+  const dados = inicial && typeof inicial === 'object' ? inicial : {};
+  const titulo = String(dados.titulo ?? '');
+  const assunto = String(dados.assunto ?? '');
+  const categoria = String(dados.categoria ?? '');
+  const observacoes = String(dados.observacoes ?? '');
   return `<form class="inves-form" data-nova-form novalidate>
     <div class="inves-form-grid">
       <label class="inves-field inves-field-wide">Título *
-        <input name="titulo" required maxlength="200" autocomplete="off" aria-describedby="inves-nova-help">
+        <input name="titulo" required maxlength="200" autocomplete="off" aria-describedby="inves-nova-help"
+               value="${escapeAttr(titulo)}">
       </label>
       <label class="inves-field inves-field-wide">Assunto
-        <input name="assunto" maxlength="300" autocomplete="off">
+        <input name="assunto" maxlength="300" autocomplete="off" value="${escapeAttr(assunto)}">
       </label>
       <label class="inves-field">Categoria *
         <input name="categoria" required maxlength="80" autocomplete="off"
-               placeholder="Ex.: remuneração, contratação, diárias">
+               placeholder="Ex.: remuneração, contratação, diárias"
+               value="${escapeAttr(categoria)}">
       </label>
       <label class="inves-field">Prioridade
         <select name="prioridade">${optionsHtml(PRIORIDADE_OPTIONS, 'media')}</select>
@@ -632,7 +639,7 @@ function novaFormHtml() {
         <input name="responsavel" maxlength="120" autocomplete="off">
       </label>
       <label class="inves-field inves-field-wide">Observações
-        <textarea name="observacoes" rows="5" maxlength="20000"></textarea>
+        <textarea name="observacoes" rows="5" maxlength="20000">${escapeHtml(observacoes)}</textarea>
       </label>
     </div>
     <p id="inves-nova-help" class="inves-hint">Registro operacional local. Para evidências, referencie
@@ -647,13 +654,16 @@ function novaFormHtml() {
 
 /**
  * Abre o drawer acessível de criação. `onCreated(detalhe)` é chamado após 201.
+ * `inicial` pré-preenche título, assunto, categoria e observações (ex.: achado
+ * da Central ou alerta). O conteúdo continua apenas na memória do formulário.
  */
-export function openNovaInvestigacaoDrawer({ onCreated = null } = {}) {
+export function openNovaInvestigacaoDrawer({ onCreated = null, inicial = null } = {}) {
+  const preenchido = inicial && typeof inicial === 'object' ? inicial : {};
   const drawer = openDrawer({
     eyebrow: 'Investigação',
     title: 'Nova investigação',
     sub: 'Hipótese de trabalho, referências e conclusão ficam no banco operacional local',
-    body: `<div data-nova-investigacao>${novaFormHtml()}</div>`,
+    body: `<div data-nova-investigacao>${novaFormHtml(preenchido)}</div>`,
   });
   const region = drawer?.element?.querySelector('[data-nova-investigacao]');
   if (!region) return;
@@ -726,5 +736,14 @@ export function openNovaInvestigacaoDrawer({ onCreated = null } = {}) {
 
   form?.addEventListener('submit', submit);
   region.querySelector('[data-nova-cancelar]')?.addEventListener('click', () => closeDrawer());
-  region.querySelector('[name="titulo"]')?.focus();
+  const tituloInput = region.querySelector('[name="titulo"]');
+  tituloInput?.focus();
+  if (tituloInput?.value) {
+    try {
+      const fim = tituloInput.value.length;
+      tituloInput.setSelectionRange(fim, fim);
+    } catch {
+      /* seleção indisponível no ambiente */
+    }
+  }
 }

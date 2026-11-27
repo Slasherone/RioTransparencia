@@ -214,7 +214,21 @@ externa.
 - Documentos referenciados devem ficar em `data/reports/` ou `data/documents/`;
   caminhos absolutos, `..`, `docs/` e `data/raw/` são recusados.
 
-## 9. Privacidade operacional
+## 9. Monitoramento, regras e Central
+
+- Favoritos, regras e alertas ficam em `data/operacional.sqlite3`; o backup do SQLite cobre tudo.
+- Avaliação de alertas é sob demanda: `POST /api/monitoramento/alertas/avaliar` (ou botão na
+  tela). Não há loop de fundo; a próxima avaliação atualiza os alertas sem duplicar por
+  `(regra, competência, alvo)`.
+- Regras são versionadas; alterar parâmetros incrementa a versão e registra histórico.
+- Alertas e achados da Central são **sinais para revisão humana**; variação, outlier ou valor
+  elevado não comprovam irregularidade. A Central não cria investigação automaticamente.
+- Alertas não são apagados automaticamente quando a condição melhora: o histórico permanece e o
+  operador arquiva/marca como lido explicitamente.
+- A saúde da fonte usa `files`, `download_history`, `etl_competencia` e inspeções; falha de
+  inspeção ausente não é o mesmo que arquivo corrompido.
+
+## 10. Privacidade operacional
 
 - Os CSVs contêm nomes, matrículas e valores: são dados pessoais.
 - Nada de `data/` vai para o Git, para a nuvem ou para serviços externos.

@@ -11,7 +11,7 @@ Prefeitura do Rio de Janeiro.
 
 ## Stack
 
-Python 3.11+ · FastAPI · Pydantic · Polars · DuckDB · Parquet · SQLite · HTML/CSS/JS · Apache ECharts
+Python 3.11+ · FastAPI · Pydantic · Polars · DuckDB · Parquet · SQLite · HTML/CSS/JS · Apache ECharts · ReportLab · openpyxl
 
 ## Início rápido (Windows)
 

@@ -108,6 +108,11 @@ async function request(path, {
       });
     }
 
+    // 204/205 são respostas de sucesso sem corpo (ex.: DELETE de favorito).
+    if (payload === null && (response.status === 204 || response.status === 205)) {
+      return null;
+    }
+
     if (payload === null) {
       throw new ApiError('A API local devolveu uma resposta que não é JSON válido.', {
         status: response.status,
@@ -231,6 +236,39 @@ export const api = {
   getImpactosInvestigacoes: () => request('/investigacoes/impactos'),
   getInvestigacaoShaAtual: (competencia) =>
     request('/investigacoes/sha-atual', { params: { competencia } }),
+
+  // Fase 7 — monitoramento da fonte/institucional, favoritos locais, regras
+  // versionadas, alertas e Central de Inteligência. Todas as rotas operam
+  // localmente e respondem com Cache-Control: no-store.
+  getMonitoramentoFonte: () => request('/monitoramento/fonte'),
+  getMonitoramentoInstitucional: ({ competencia } = {}) =>
+    request('/monitoramento/institucional', { params: { competencia } }),
+  getFavoritosMonitoramento: () => request('/monitoramento/favoritos'),
+  criarFavoritoMonitoramento: ({ tipo, alvo, rotulo = null }) =>
+    request('/monitoramento/favoritos', {
+      method: 'POST',
+      body: { tipo, alvo, rotulo: rotulo || null },
+    }),
+  removerFavoritoMonitoramento: (id) =>
+    request(`/monitoramento/favoritos/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  getMonitoramentoIndividual: () => request('/monitoramento/individual'),
+  getRegrasMonitoramento: () => request('/monitoramento/regras'),
+  atualizarRegraMonitoramento: (chave, dados) =>
+    request(`/monitoramento/regras/${encodeURIComponent(chave)}`, {
+      method: 'PUT',
+      body: dados,
+    }),
+  avaliarAlertas: ({ competencia } = {}) =>
+    request('/monitoramento/alertas/avaliar', { method: 'POST', params: { competencia } }),
+  getAlertasMonitoramento: ({ status, competencia, limit = 100, offset = 0 } = {}) =>
+    request('/monitoramento/alertas', { params: { status, competencia, limit, offset } }),
+  atualizarAlertaMonitoramento: (id, { status }) =>
+    request(`/monitoramento/alertas/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: { status },
+    }),
+  getCentral: ({ competencia } = {}) =>
+    request('/monitoramento/central', { params: { competencia } }),
 };
 
 /**

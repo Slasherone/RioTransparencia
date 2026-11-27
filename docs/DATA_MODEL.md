@@ -696,6 +696,21 @@ A revalidação não altera conclusões. O dossiê HTML/CSV usa apenas a bibliot
 
 ---
 
+## 13.2 Monitoramento, regras e alertas (SQLite operacional)
+
+| Tabela | Conteúdo | Observação |
+| --- | --- | --- |
+| `favoritos` | tipo (`matricula`/`orgao`), alvo, rótulo, data | matrícula é dado pessoal local; sem URL/storage |
+| `regras_alerta` | chave, nome, ativo, parâmetros JSON, versão | versionada; `PUT` incrementa a versão |
+| `regras_alerta_historico` | versão, ativo, parâmetros, data | histórico de parâmetros |
+| `alertas` | regra/versão, tipo, competência, alvo, título, critério, valor, referência, severidade, status | upsert por `(regra_chave, competencia, alvo)` |
+
+A avaliação é sob demanda (`POST /api/monitoramento/alertas/avaliar`). A Central
+(`GET /api/monitoramento/central`) compõe achados de analytics + fonte + alertas e não
+persiste conclusões; cada achado propõe uma investigação, sem criá-la automaticamente.
+
+---
+
 ## 14. Linhagem
 
 ### 14.1 Cadeia completa

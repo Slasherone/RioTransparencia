@@ -132,6 +132,18 @@ const ROUTES = {
     icon: 'shield',
     load: () => import('./views/investigacoes.js'),
   },
+  monitoramento: {
+    label: 'Monitoramento',
+    group: 'Investigação',
+    icon: 'activity',
+    load: () => import('./views/monitoramento.js'),
+  },
+  central: {
+    label: 'Central de Inteligência',
+    group: 'Investigação',
+    icon: 'shield',
+    load: () => import('./views/central.js'),
+  },
   metodologia: {
     label: 'Metodologia',
     group: 'Referência',
@@ -157,7 +169,7 @@ const NAV_GROUPS = [
     ],
   },
   { label: 'Indivíduo', items: ['perfil', 'comparacoes'] },
-  { label: 'Investigação', items: ['investigacoes'] },
+  { label: 'Investigação', items: ['monitoramento', 'central', 'investigacoes'] },
   { label: 'Referência', items: ['metodologia'] },
 ];
 

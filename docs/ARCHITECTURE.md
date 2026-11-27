@@ -787,6 +787,10 @@ escrito à mão em paralelo.
 > revalidação) e `/api/investigacoes/{id}/dossie?formato=html|csv|pdf`.
 > São rotas operacionais locais, sem envelope analítico; o dossiê HTML/CSV é
 > gerado sem dependência externa (D065–D067).
+>
+> O monitoramento adicionou `/api/monitoramento/{fonte,institucional,individual,
+> favoritos,regras,alertas,central}`. Regras são versionadas e alertas são
+> avaliados sob demanda (D068–D070); nenhuma rota envia conteúdo para fora.
 
 ### 11.3 Fronteira de privacidade no serviço
 
@@ -841,7 +845,9 @@ reprocessamento — nunca resultado parcial silencioso.
 | `investigacao_evidencias` | referência a competência, SHA, linha, build, critério e revalidação | **existe** (D065) |
 | `investigacao_comentarios`, `investigacao_documentos`, `investigacao_historico` | comentários, metadados de documentos e trilha de alterações | **existe** (D065) |
 | `configuracoes` | parâmetros versionados (faixas) | **existe** (D062) |
-| `regras`, `alertas`, `favoritos` | Fases 7/8 | futuro |
+| `favoritos` | referências locais a matrícula/órgão para acompanhamento | **existe** (D068) |
+| `regras_alerta`, `regras_alerta_historico` | regras versionadas e histórico de parâmetros | **existe** (D068/D069) |
+| `alertas` | alertas gerados com critério, valor, referência e status | **existe** (D068/D069) |
 
 Regras:
 - SQLite é **transacional e operacional**, nunca armazenamento analítico;

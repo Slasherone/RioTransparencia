@@ -4,13 +4,14 @@ Atualizado em: 2026-11-26
 
 ## Fase atual
 
-**Fases 1–7 concluídas** (diagnóstico, coleta, ETL, API, frontend, inteligência analítica e
-investigações persistentes). A Fase 7 teve sua primeira entrega: CRUD de investigações,
-evidências referenciadas, revalidação, impacto e dossiê HTML/CSV.
+**Fases 1–7 concluídas** (diagnóstico, coleta, ETL, API, frontend, inteligência analítica,
+investigações persistentes e monitoramento/Central). A Fase 7 entregou investigações com
+evidências/revalidação/dossiê e monitoramento da fonte, institucional, favoritos, regras,
+alertas e Central de Inteligência.
 
-**Próximo:** Fase 7 (continuação) — monitoramento individual/institucional/da fonte, alertas
-configuráveis e Central de Inteligência. Depois: Fase 8 (qualidade/documentação), Fase 9
-(Rio Copilot) e Fase 10 (exportações, Playwright, backup e agendamento).
+**Próximo:** Fase 8 — qualidade completa, dicionário interativo, linhagem, documentos
+(`METHODOLOGY`, `DATA_DICTIONARY`, `ETL`, `SECURITY`, `TESTING`, `USER_GUIDE`, `ROADMAP`,
+`CHANGELOG`). Depois: Rio Copilot (Fase 9) e finalização/exportações gerais (Fase 10).
 
 ## Concluído
 
@@ -139,14 +140,38 @@ configuráveis e Central de Inteligência. Depois: Fase 8 (qualidade/documentaç
       edição, evidências com “Usar SHA atual” e “Revalidar”, comentários, documentos e dossiê
       HTML/CSV/PDF/XLSX. Somente o ID interno vai para a URL; conteúdo humano não é persistido
       no navegador.
-- [x] **Testes:** 20 novos testes de API/schema; suíte total em **394 passando**; `ruff` limpo.
+- [x] **Testes:** 20 novos testes de API/schema; `ruff` limpo.
 - [x] **Validação em navegador (base sintética em `data/tmp/qa_invest`):** detalhe com impacto,
       revalidação explícita, botões de dossiê, PDF/Excel disponíveis e zero erro de console não
       esperado.
 
+### Fase 7 — Monitoramento, alertas e Central (segunda entrega)
+- [x] **Schema SQLite:** `favoritos`, `regras_alerta`, `regras_alerta_historico` e `alertas`
+      (`SCHEMA_VERSION=4`), com regras padrão e parâmetros versionados (D068–D069).
+- [x] **Fonte:** `GET /api/monitoramento/fonte` com competências, lacunas, falhas de coleta,
+      falhas de ETL e problemas de qualidade/integridade; tolerante a banco/inspeções ausentes.
+- [x] **Institucional:** `GET /api/monitoramento/institucional` compara soma bruta e registros
+      por órgão com a competência anterior, com participação e ordenação por variação.
+- [x] **Favoritos/individual:** CRUD de favoritos (`matricula`/`orgao`) e painel individual com
+      última competência, bruto/líquido e variação; matrícula é referência local e não vai para URL.
+- [x] **Regras:** quatro regras padrão (variação por órgão, falha de coleta, falha de ETL,
+      qualidade), `GET/PUT` com versão e histórico.
+- [x] **Alertas:** avaliação sob demanda, upsert sem duplicar e status `novo|lido|arquivado`;
+      critério, valor, referência e severidade explícitos.
+- [x] **Central:** `GET /api/monitoramento/central` compõe variações institucionais,
+      supersalários, anomalias IQR, saúde da fonte e alertas; cada achado tem confiança,
+      limitações, hipóteses e ação “criar investigação” (D070).
+- [x] **Frontend:** `#/monitoramento` com fonte, institucional, favoritos/individual, alertas e
+      regras; `#/central` com cards de achados e abertura do drawer de investigação pré-preenchido.
+      Conteúdo humano/favoritos não é persistido no navegador.
+- [x] **Testes:** 9 testes de monitoramento; suíte total em **403 passando**; `ruff` limpo.
+- [x] **Validação em navegador (dados reais, local):** `#/monitoramento` e `#/central` carregaram
+      sem erro de console; 19 achados na Central; “Criar investigação” abriu o drawer com título
+      pré-preenchido; `localStorage` vazio e URL sem matrícula.
+
 ## Em andamento
 
-- Nada em execução. Próximo bloco: **Fase 7 (continuação)** — monitoramento, alertas e Central.
+- Nada em execução. Próximo bloco: **Fase 8** — qualidade/documentação/dicionário/linhagem.
 
 ## Fatos medidos (evidência em `docs/DATA_SOURCES.md` §5–6)
 
@@ -164,8 +189,6 @@ configuráveis e Central de Inteligência. Depois: Fase 8 (qualidade/documentaç
 
 ## Pendências
 
-- **Fase 7 (continuação):** monitoramento individual/institucional/da fonte, alertas e regras
-  versionadas, Central de Inteligência e dossiê PDF (dependência opcional).
 - **Fase 8:** indicadores completos de qualidade, auditoria do ETL na UI, dicionário interativo,
   registro versionado de indicadores, linhagem navegável e documentos `METHODOLOGY.md`,
   `DATA_DICTIONARY.md`, `ETL.md`, `SECURITY.md`, `TESTING.md`, `USER_GUIDE.md`, `ROADMAP.md`,
@@ -198,7 +221,7 @@ configuráveis e Central de Inteligência. Depois: Fase 8 (qualidade/documentaç
 
 ## Testes e qualidade
 
-- `pytest tests`: **394 passando**; `ruff check src tests` limpo.
+- `pytest tests`: **403 passando**; `ruff check src tests` limpo.
 - Cobertura: ingestão, ETL (T01–T33), API de metadados, analítica (resumo a perfil), comparação,
   timeline, IPCA (parsing/fator/armazenamento/fallback), configurações versionadas, investigações
   (CRUD, evidências, revalidação, impacto, dossiê), recuperação de sessão DuckDB, base/health e
@@ -209,4 +232,4 @@ configuráveis e Central de Inteligência. Depois: Fase 8 (qualidade/documentaç
 
 ## Decisões recentes
 
-- `docs/DECISION_LOG.md`: D001–D067.
+- `docs/DECISION_LOG.md`: D001–D070.

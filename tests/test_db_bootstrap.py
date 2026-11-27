@@ -40,4 +40,8 @@ def test_bootstrap_cria_tabelas_de_investigacao(tmp_path, monkeypatch):
         "investigacao_comentarios",
         "investigacao_documentos",
         "investigacao_historico",
+        "favoritos",
+        "regras_alerta",
+        "regras_alerta_historico",
+        "alertas",
     } <= tabelas
