@@ -60,6 +60,19 @@ falhas de rede consecutivas a execução recua para 1 conexão (D038). A taxa da
 fonte variou de 37 KB/s a 4 MB/s entre 25 e 26/11/2026 — meça antes de prometer
 prazo.
 
+### Série do IPCA (opcional)
+
+```powershell
+.\scripts\update_ipca.ps1   # baixa SIDRA 1737/2266 e grava data/metadata/ipca/serie.json
+.\scripts\ipca_status.ps1   # período, competências e hash da série local
+```
+
+A coleta envia apenas a requisição à API oficial do IBGE; nenhum dado da folha
+sai da máquina. A série local foi obtida em 2026-11-27 (240 competências,
+200611–202610). O sistema funciona sem ela: com `precos=real` e série ausente,
+as rotas respondem nominais com aviso `ipca_indisponivel`. A correção não é
+armazenada no fato; é derivada em consulta (D061). Atualizações são manuais.
+
 ## 3. Agendamento (não configurado)
 
 **Estado atual: a coleta é manual.** Não há tarefa agendada; o script existe e foi
@@ -191,3 +204,11 @@ externa.
 - Nada de `data/` vai para o Git, para a nuvem ou para serviços externos.
 - Logs e relatórios de inspeção guardam apenas agregados (contagens, taxas,
   hashes, nomes de colunas). Não registre linhas em log, issue ou chat.
+- `run_backend.ps1` sobe o uvicorn com `--no-access-log`: a query string das
+  rotas detalhadas (matrícula) não vai para o stdout. Se iniciar o uvicorn
+  manualmente, use a mesma flag.
+- As rotas detalhadas respondem com `Cache-Control: no-store`. Ainda assim, o
+  histórico de rede do próprio navegador vê a requisição local; não compartilhe
+  capturas de tela ou HAR com terceiros.
+- A interface nunca coloca matrícula no hash da URL, em `localStorage` ou em
+  `sessionStorage`; o identificador só existe no corpo da resposta local.

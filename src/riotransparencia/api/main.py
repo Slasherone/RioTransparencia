@@ -5,17 +5,33 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from pathlib import Path
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
 from riotransparencia import APP_NAME, APP_VERSION
 from riotransparencia.api.errors import registrar_handlers
-from riotransparencia.api.routers import analytics, atualizacoes, competencias, qualidade
+from riotransparencia.api.routers import (
+    analytics,
+    atualizacoes,
+    competencias,
+    configuracoes,
+    qualidade,
+)
 from riotransparencia.api.services.analytics import AnalyticsService
+from riotransparencia.api.services.configuracoes import ConfiguracoesService
 from riotransparencia.api.services.metadata import MetadataService
 from riotransparencia.core.config import Settings, get_settings
 from riotransparencia.core.logging import setup_logging
+
+#: Rotas D023 (porta detalhada) que devolvem valores individuais: nunca cachear.
+_DETAIL_PATHS = (
+    "/api/analytics/perfil",
+    "/api/analytics/comparacao",
+    "/api/analytics/timeline",
+    "/api/analytics/ranking",
+    "/api/analytics/anomalias/registros",
+)
 
 
 def web_dir() -> Path:
@@ -31,10 +47,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     service = MetadataService(settings)
     analytics_service = AnalyticsService(settings)
+    configuracoes_service = ConfiguracoesService(settings)
 
     app = FastAPI(title=APP_NAME, version=APP_VERSION)
     app.state.metadata_service = service
     app.state.analytics_service = analytics_service
+    app.state.configuracoes_service = configuracoes_service
     app.add_middleware(
         CORSMiddleware,
         allow_origins=[
@@ -45,6 +63,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         allow_headers=["*"],
     )
     registrar_handlers(app)
+
+    @app.middleware("http")
+    async def _no_store_detalhado(request: Request, call_next):
+        """Impede cache HTTP de respostas com valores individuais (D023)."""
+        response = await call_next(request)
+        if any(request.url.path.startswith(prefix) for prefix in _DETAIL_PATHS):
+            response.headers["Cache-Control"] = "no-store"
+        return response
 
     @app.get("/api/health")
     def health() -> dict:
@@ -72,6 +98,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(atualizacoes.router, prefix="/api")
     app.include_router(qualidade.router, prefix="/api")
     app.include_router(analytics.router, prefix="/api")
+    app.include_router(configuracoes.router, prefix="/api")
 
     # Frontend estático servido pela própria API (mesma origem, sem CORS).
     # O mount fica por último para que /api/* sempre tenha precedência.

@@ -4,9 +4,12 @@ Atualizado em: 2026-11-26
 
 ## Fase atual
 
-**Fases 1–5 concluídas** (diagnóstico, coleta, ETL, API e frontend).
-**Fase 6 — módulos analíticos: primeira entrega concluída** (supersalários, anomalias, teto, perfil).
-**Próximo:** órgão/secretaria na API (mapeamento `SIGLA_UA`), exportações, investigações (Fase 7), Copilot.
+**Fases 1–6 concluídas** (diagnóstico, coleta, ETL, API, frontend e inteligência analítica).
+A segunda entrega da Fase 6 acrescentou comparação contextual, linha do tempo, IPCA,
+faixas configuráveis e as views de apoio.
+
+**Próximo:** Fase 7 — monitoramento, Central de Inteligência, investigações persistentes,
+evidências e dossiês.
 
 ## Concluído
 
@@ -74,9 +77,51 @@ Atualizado em: 2026-11-26
       "Prefeitura inteira × Saúde"; filtro de área com badge de inferência e explicação quando inativo.
 - [x] Metodologia atualizada (teto por vigência, métodos de anomalia, faixas analíticas, mapeamento próprio).
 
+### Fase 6 — Segunda entrega (comparações, timeline, IPCA e faixas)
+- [x] **Views de apoio:** `v_unidade`, `v_vinculo_competencia` e `v_matricula_competencia` em
+      `etl/views.py`, sobre `v_folha_conjunto`, sem materialização e sem join de mapeamento (D058).
+- [x] **`GET /api/analytics/comparacao`:** grupo `orgao|area|geral`, métrica bruta/líquida,
+      posição/percentil, mediana/média/percentis e diferenças vs mediana. Grupos com menos de
+      `k_minimo` (padrão 5) **registros e matrículas distintas** têm estatísticas suprimidas e
+      `suficiente=false` (D059).
+- [x] **`GET /api/analytics/timeline`:** primeira/última observação, mudanças de unidade e de tipo
+      de folha, lacunas, variações acima de limiar configurável e múltiplos vínculos. Ausência de
+      registro nunca é desligamento (D060).
+- [x] **IPCA:** módulo `analytics/ipca.py` (SIDRA 1737/2266), série local em
+      `data/metadata/ipca/serie.json`, `precos=nominal|real` e `referencia` em `serie`,
+      `evolucao-tipo` e `evolucao-orgao`; fallback nominal com aviso (D061). Scripts
+      `update_ipca.ps1` e `ipca_status.ps1`.
+- [x] **Série real do IPCA obtida em 2026-11-27:** 240 competências (200611–202610),
+      SHA-256 `94079da4…f7585`; correção real conferida contra o fator não arredondado,
+      com delta máximo de **0 centavo** em 70 competências.
+- [x] **Faixas configuráveis:** tabela `configuracoes` no SQLite, `GET/PUT /api/configuracoes/faixas`,
+      validação 1–10 valores crescentes, versão e timestamps (D062); editor nas telas de
+      Supersalários e Distribuição.
+- [x] **Frontend:** painéis de comparação e timeline no perfil; nova rota `#/comparacoes`; controles
+      Nominal/Corrigido (IPCA) em Remunerações e Órgãos; barra/editor de faixas; metodologia com as
+      quatro seções novas. Nenhuma matrícula vai para URL, `localStorage` ou `sessionStorage`.
+- [x] **Privacidade das portas detalhadas:** `Cache-Control: no-store` em perfil/comparação/
+      timeline/ranking/anomalias; `run_backend.ps1` usa `--no-access-log` para não gravar a
+      matrícula da query string no stdout (D064). A interface não grava o identificador em URL,
+      `localStorage` ou `sessionStorage`. Limitação: o histórico de rede do navegador local ainda
+      vê a requisição.
+- [x] **Testes:** 374 testes passando (305 anteriores + 69 novos); `ruff check src tests` limpo.
+      Novos testes cobrem views, timeline pura, IPCA (parsing/fator/fallback), comparação com
+      supressão por k (registros e matrículas), validação de faixas, correção real nas três rotas
+      históricas, `no-store` nas portas detalhadas e guarda do `--no-access-log`.
+- [x] **Validação em navegador (dados reais, local):** `#/comparacoes` com matrícula real carregou
+      comparação + timeline (6 eventos), sem erro de console e sem matrícula na URL; editor de
+      faixas abriu e fechou sem erro. O fallback do IPCA foi validado por TestClient sintético e
+      por simulação de resposta nominal no navegador; após a coleta da série real, a tela exibe
+      `correcao.tipo=real`.
+- [x] **Desempenho medido (70 competências):** comparação 511–677 ms na primeira consulta e 0 ms no
+      cache; timeline 396 ms; série de 70 pontos ~1,0 s.
+- [x] Correção de bug de integração: `distribuicao.js` usava `faixasParam` sem importar; o `catch`
+      mascarava o erro como “configuração indisponível”. Import corrigido e revalidado no navegador.
+
 ## Em andamento
 
-- Nada em execução. Próximo bloco: Fase 6 (módulos analíticos) e operação agendada.
+- Nada em execução. Próximo bloco: **Fase 7**.
 
 ## Fatos medidos (evidência em `docs/DATA_SOURCES.md` §5–6)
 
@@ -87,29 +132,52 @@ Atualizado em: 2026-11-26
 - `bruto − descontos = líquido` não fecha (6.892.981 zeros, 10.411.646 negativos, 0 positivos) — diagnóstico.
 - `REMUNERAÇÃO LÍQUIDA` negativa em 10.349 linhas (0,0598%), todas as competências; nenhuma outra coluna (D048).
 - `TIPO_FOLHA` truncado em 20 caracteres; 15–31 valores por competência; sem dicionário oficial (D041).
+- Comparação contextual: grupo “conjunto inteiro” em 202508 tinha 101.442 registros; grupo por
+  órgão/área, 53.149. Tempos medidos na primeira consulta: 511 ms / 677 ms / 586 ms.
+- Linha do tempo de uma matrícula real: 56 competências observadas (202101–202508), 5 eventos,
+  0 lacunas; 396 ms.
 
 ## Pendências
 
-- Fase 6 (2ª entrega): comparação por grupos semelhantes, linha do tempo funcional e variações abruptas.
-- Fase 7–9: monitoramento/favoritos, investigações com evidências e dossiês, Rio Copilot local.
-- Fase 5: exportações CSV/Excel/PDF; editor de faixas; suíte Playwright no repositório.
-- Fase 3 (dívidas): `v_unidade`/`v_vinculo_competencia`/`v_matricula_competencia`; retenção/GC de staging e builds.
-- Operação: agendamento **não configurado por decisão do usuário** (D054) e inspeção incremental pendente.
-- Conteúdo: pedido LAI (dicionário, domínio de `TIPO_FOLHA`, árvore de UAs do SICI) — resolveria os 226 prefixos.
+- **Fase 7:** monitoramento individual/institucional/da fonte, alertas e regras versionadas,
+  Central de Inteligência, investigações persistentes (evidências, comentários, histórico),
+  impacto de alterações da base e dossiês.
+- **Fase 8:** indicadores completos de qualidade, auditoria do ETL na UI, dicionário interativo,
+  registro versionado de indicadores, linhagem navegável e documentos `METHODOLOGY.md`,
+  `DATA_DICTIONARY.md`, `ETL.md`, `SECURITY.md`, `TESTING.md`, `USER_GUIDE.md`, `ROADMAP.md`,
+  `CHANGELOG.md`.
+- **Fase 9:** Rio Copilot local (OpenAI-compatible, ferramentas controladas, modo agregado).
+- **Fase 10:** exportações CSV/Excel/PDF, relatórios, backups automatizados, suíte Playwright,
+  agendamento, GC de builds/staging e refatoração do serviço analítico (~135 KB).
+- **Fase 6 (restos):** `v_tipo_folha_catalogo`; associação de possíveis vínculos por nome com
+  confiança; composição por rubrica (indisponível na fonte); natureza das parcelas do teto
+  (inconclusiva por desenho).
+- **IPCA:** a série oficial está local (240 competências); atualizações são manuais
+  (`.\scripts\update_ipca.ps1`). Revisões do IBGE não geram histórico de versões — apenas
+  novo hash e data de obtenção (evolução planejada).
+- **Operação:** agendamento **não configurado por decisão do usuário** (D054) e inspeção incremental pendente.
+- **Conteúdo:** pedido LAI (dicionário, domínio de `TIPO_FOLHA`, árvore de UAs do SICI) — resolveria os 226 prefixos.
 
 ## Problemas abertos
 
 - Sem dicionário oficial: `TIPO_FOLHA`/`SIGLA_UA` dependem de conjuntos e mapeamentos versionados (D041).
 - Natureza dos excedentes de chave não determinável pela fonte: preservados e marcados.
 - `complementos@1` aguarda validação do usuário para deixar de ser `proposto`.
+- Comparação e timeline são **observacionais**: não controlam cargo, função ou situação funcional;
+  grupos abaixo de k são suprimidos.
+- IPCA pode ter revisões do IBGE; a série local guarda hash e data de obtenção, mas não um histórico
+  de versões (evolução planejada no `DATA_MODEL` §17.2).
 
 ## Testes e qualidade
 
-- `pytest tests`: **305 passando**; `ruff check src tests` limpo.
-- Cobertura: ingestão, ETL (T01–T28), API de metadados, analítica (resumo a perfil), recuperação de
+- `pytest tests`: **374 passando**; `ruff check src tests` limpo.
+- Cobertura: ingestão, ETL (T01–T33), API de metadados, analítica (resumo a perfil), comparação,
+  timeline, IPCA (parsing/fator/armazenamento/fallback), configurações versionadas, recuperação de
   sessão DuckDB, base/health e guardas do frontend (offline e montagem estática).
-- UI: validação assistida em 320/768/1440 px; sem suíte Playwright versionada.
+- Navegador: validação local em `#/comparacoes` e `#/distribuicao` (editor), sem erros de console;
+  o CSS define breakpoints em 700/400 px, mas **não houve teste automatizado de viewport**.
+  **Sem suíte Playwright versionada.**
 
 ## Decisões recentes
 
-- `docs/DECISION_LOG.md`: D001–D056.
+- `docs/DECISION_LOG.md`: D001–D064.

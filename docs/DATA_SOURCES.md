@@ -491,6 +491,26 @@ arquivo e imprime aviso quando `integrity_ok` é falso. O código de saída do C
 ver `DECISION_LOG` D009). O que a inspeção garante (e o que não garante) está em
 §7.1.
 
+### 8.1 Série do IPCA (correção monetária opcional)
+
+```powershell
+.\scripts\update_ipca.ps1   # baixa e grava a série oficial
+.\scripts\ipca_status.ps1   # período, competências e hash
+```
+
+- Fonte: `servicodados.ibge.gov.br` — SIDRA tabela 1737, variável 2266
+  (número-índice; base dez/1993 = 100). A variável 63 é variação percentual e
+  não serve como índice.
+- Armazenamento: `data/metadata/ipca/serie.json`, com `fonte`, `url`,
+  `obtido_em`, `periodo`, `sha256` do conteúdo e `serie` (`AAAAMM → índice`).
+- Nenhum dado da folha é enviado; a requisição é apenas de leitura à fonte oficial.
+- As rotas `serie`, `evolucao-tipo` e `evolucao-orgao` aceitam
+  `precos=real` e `referencia=AAAAMM`. Sem série local, a resposta é nominal com
+  `correcao.observacao="serie_ipca_indisponivel"` e aviso `ipca_indisponivel`.
+- A série foi baixada para a base real em 2026-11-27: 240 competências (200611–202610),
+  SHA-256 `94079da4564519dc40e4f65a71955af43409235f7c2933162ed8a265175f7585`.
+  Atualizações posteriores devem ser feitas pelo operador.
+
 ## 9. Limitações e riscos conhecidos
 
 1. **Janela publicada de 60 meses, retenção real maior.** A página lista apenas

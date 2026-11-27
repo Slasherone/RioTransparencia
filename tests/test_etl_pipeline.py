@@ -833,3 +833,225 @@ def test_t24_estado_operacional(tmp_path: Path) -> None:
         assert store.last_result_per_competencia(conn)["209901"]["status"] == "published"
     finally:
         conn.close()
+
+
+# --------------------------------------------------------------------------- #
+# Views agregadas (T29–T33): grão, somas e flags por unidade/vínculo/matrícula #
+# --------------------------------------------------------------------------- #
+
+def prepare_dataset(
+    tmp_path: Path,
+    dataset: list[tuple[str, list[tuple[str, ...]]]],
+) -> tuple[Settings, sqlite3.Connection]:
+    """Publica várias competências sintéticas no mesmo ``data_dir`` temporário."""
+    settings = new_settings(tmp_path)
+    conn = sqlite3.connect(tmp_path / "operacional.sqlite3")
+    conn.row_factory = sqlite3.Row
+    for competencia, rows in dataset:
+        path = write_csv(
+            settings.raw_dir / competencia[:4] / competencia[4:] / f"ArquivoTC{competencia}.csv",
+            rows,
+        )
+        register(conn, settings, competencia, path)
+    return settings, conn
+
+
+def view_dataset() -> list[tuple[str, list[tuple[str, ...]]]]:
+    """Base das views agregadas.
+
+    ``202405``: uma matrícula (``00050004``) com duas UAs na mesma competência e
+    um líquido negativo (``00050005``). ``202605``: duas linhas com a mesma
+    chave ``(matricula, sigla_ua, tipo_folha)`` — chave múltipla preservada,
+    como no fixture analítico.
+    """
+    return [
+        (
+            "202405",
+            [
+                row(matricula="00050001", ua="UA/A", bruto="1000,00", prev="0,00",
+                    ir="0,00", outros="0,00", teto="0,00", liquido="1000,00"),
+                row(matricula="00050002", ua="UA/A", bruto="2000,00", prev="100,00",
+                    ir="0,00", outros="0,00", teto="0,00", liquido="1900,00"),
+                row(matricula="00050003", ua="UA/B", bruto="3000,00", prev="0,00",
+                    ir="0,00", outros="0,00", teto="0,00", liquido="3000,00"),
+                row(matricula="00050004", ua="UA/A", bruto="4000,00", prev="0,00",
+                    ir="0,00", outros="0,00", teto="0,00", liquido="4000,00"),
+                row(matricula="00050004", ua="UA/B", bruto="5000,00", prev="0,00",
+                    ir="0,00", outros="0,00", teto="0,00", liquido="5000,00"),
+                row(matricula="00050005", ua="UA/B", bruto="600,00", prev="0,00",
+                    ir="0,00", outros="0,00", teto="0,00", liquido="-50,00"),
+            ],
+        ),
+        (
+            "202605",
+            [
+                row(matricula="00050006", ua="UA/D", bruto="1000,00", prev="0,00",
+                    ir="0,00", outros="0,00", teto="0,00", liquido="1000,00"),
+                row(matricula="00050006", ua="UA/D", bruto="2000,00", prev="0,00",
+                    ir="0,00", outros="0,00", teto="0,00", liquido="2000,00"),
+            ],
+        ),
+    ]
+
+
+def build_view_base(
+    tmp_path: Path,
+) -> tuple[Settings, sqlite3.Connection]:
+    settings, conn = prepare_dataset(tmp_path, view_dataset())
+    report = build(
+        ["202405", "202605"], settings=settings, conn=conn, use_lock=False
+    )
+    assert [resultado.status for resultado in report.results] == [
+        "published",
+        "published",
+    ]
+    return settings, conn
+
+
+def test_t29_views_agregadas_existem_e_respeitam_grao(tmp_path: Path) -> None:
+    settings, conn = build_view_base(tmp_path)
+    try:
+        session = open_session(settings)
+        grain = {
+            "v_unidade": "competencia, conjunto_id, conjunto_versao, sigla_ua",
+            "v_vinculo_competencia": (
+                "competencia, conjunto_id, conjunto_versao, matricula, sigla_ua"
+            ),
+            "v_matricula_competencia": (
+                "competencia, conjunto_id, conjunto_versao, matricula"
+            ),
+        }
+        for view, columns in grain.items():
+            assert session.columns(view), f"{view} sem colunas"
+            for competencia in (202405, 202605):
+                rows_view = session.query(
+                    f"SELECT count(*) FROM {view} WHERE competencia = ?",
+                    [competencia],
+                )[0][0]
+                rows_groups = session.query(
+                    "SELECT count(*) FROM (SELECT DISTINCT "
+                    f"{columns} FROM v_folha_conjunto WHERE competencia = ?)",
+                    [competencia],
+                )[0][0]
+                assert rows_view == rows_groups, (view, competencia)
+        # UA/A em 202405: 00050001, 00050002 e 00050004 → 2 grupos de UA no total
+        assert session.query(
+            "SELECT count(*) FROM v_unidade WHERE competencia = 202405"
+        )[0][0] == 2
+    finally:
+        conn.close()
+
+
+def test_t30_v_unidade_confere_com_agregacao_manual(tmp_path: Path) -> None:
+    settings, conn = build_view_base(tmp_path)
+    try:
+        session = open_session(settings)
+        row_view = session.query(
+            "SELECT registros, matriculas_distintas, tipos_distintos, soma_bruto, "
+            "soma_liquido, primeira_linha, ultima_linha FROM v_unidade "
+            "WHERE competencia = 202405 AND conjunto_id = ? AND sigla_ua = 'UA/A'",
+            [FOLHA_MENSAL["id"]],
+        )[0]
+        assert row_view == (
+            3, 3, 1, Decimal("7000.00"), Decimal("6900.00"), 2, 5,
+        )
+        manual = session.query(
+            "SELECT count(*), count(DISTINCT matricula), count(DISTINCT tipo_folha), "
+            "sum(valor_bruto), sum(valor_liquido), min(source_line), max(source_line) "
+            "FROM v_folha_conjunto "
+            "WHERE competencia = 202405 AND conjunto_id = ? AND sigla_ua = 'UA/A'",
+            [FOLHA_MENSAL["id"]],
+        )[0]
+        assert row_view == manual
+    finally:
+        conn.close()
+
+
+def test_t31_v_vinculo_competencia_soma_registros_e_chave_multipla(
+    tmp_path: Path,
+) -> None:
+    settings, conn = build_view_base(tmp_path)
+    try:
+        session = open_session(settings)
+        total_view = session.query(
+            "SELECT sum(registros) FROM v_vinculo_competencia "
+            "WHERE competencia = 202405 AND conjunto_id = ?",
+            [FOLHA_MENSAL["id"]],
+        )[0][0]
+        total_fato = session.query(
+            "SELECT count(*) FROM v_folha_conjunto "
+            "WHERE competencia = 202405 AND conjunto_id = ?",
+            [FOLHA_MENSAL["id"]],
+        )[0][0]
+        assert total_view == total_fato == 6
+        # 00050004/A tem uma linha só (o vínculo é matrícula × UA)
+        assert session.query(
+            "SELECT registros, tipos_distintos, soma_bruto, soma_liquido "
+            "FROM v_vinculo_competencia WHERE competencia = 202405 "
+            "AND matricula = '00050004' AND sigla_ua = 'UA/A' AND conjunto_id = ?",
+            [FOLHA_MENSAL["id"]],
+        )[0] == (1, 1, Decimal("4000.00"), Decimal("4000.00"))
+        assert session.query(
+            "SELECT count(*) FROM v_vinculo_competencia "
+            "WHERE competencia = 202405 AND tem_chave_multipla"
+        )[0][0] == 0
+        assert session.query(
+            "SELECT tem_chave_multipla FROM v_vinculo_competencia "
+            "WHERE competencia = 202605 AND matricula = '00050006' "
+            "AND sigla_ua = 'UA/D' AND conjunto_id = ?",
+            [FOLHA_MENSAL["id"]],
+        ) == [(True,)]
+    finally:
+        conn.close()
+
+
+def test_t32_v_matricula_competencia_dois_vinculos_e_flags(tmp_path: Path) -> None:
+    settings, conn = build_view_base(tmp_path)
+    try:
+        session = open_session(settings)
+        assert session.query(
+            "SELECT registros, vinculos_distintos, tipos_distintos, soma_bruto, "
+            "soma_liquido, minimo_bruto, maximo_bruto, tem_chave_multipla, "
+            "tem_liquido_negativo FROM v_matricula_competencia "
+            "WHERE competencia = 202405 AND matricula = '00050004' AND conjunto_id = ?",
+            [FOLHA_MENSAL["id"]],
+        )[0] == (
+            2, 2, 1, Decimal("9000.00"), Decimal("9000.00"),
+            Decimal("4000.00"), Decimal("5000.00"), False, False,
+        )
+        assert session.query(
+            "SELECT registros, minimo_bruto, maximo_bruto, tem_chave_multipla, "
+            "tem_liquido_negativo FROM v_matricula_competencia "
+            "WHERE competencia = 202405 AND matricula = '00050005' AND conjunto_id = ?",
+            [FOLHA_MENSAL["id"]],
+        )[0] == (1, Decimal("600.00"), Decimal("600.00"), False, True)
+        assert session.query(
+            "SELECT registros, vinculos_distintos, tem_chave_multipla, "
+            "tem_liquido_negativo FROM v_matricula_competencia "
+            "WHERE competencia = 202605 AND matricula = '00050006' AND conjunto_id = ?",
+            [FOLHA_MENSAL["id"]],
+        )[0] == (2, 1, True, False)
+    finally:
+        conn.close()
+
+
+def test_t33_v_matricula_competencia_preserva_total_de_registros(
+    tmp_path: Path,
+) -> None:
+    settings, conn = build_view_base(tmp_path)
+    try:
+        session = open_session(settings)
+        for competencia in (202405, 202605):
+            total_view = session.query(
+                "SELECT sum(registros) FROM v_matricula_competencia "
+                "WHERE competencia = ? AND conjunto_id = ?",
+                [competencia, FOLHA_MENSAL["id"]],
+            )[0][0]
+            total_fato = session.query(
+                "SELECT count(*) FROM v_folha_conjunto "
+                "WHERE competencia = ? AND conjunto_id = ?",
+                [competencia, FOLHA_MENSAL["id"]],
+            )[0][0]
+            assert total_view == total_fato
+    finally:
+        conn.close()

@@ -10,8 +10,13 @@ import {
 } from '../ui.js';
 import { competenciaLabel, escapeAttr, escapeHtml, money, nInt, pct, truncate } from '../utils.js';
 import { mountChart } from '../components/charts.js';
+import {
+  faixasBarHtml,
+  faixasParam,
+  normalizarConfig,
+  openFaixasEditor,
+} from '../components/faixas.js';
 
-const FAIXAS_PADRAO = '20000,30000,40000,50000';
 const DESTAQUE_RECORRENCIA = 70;
 
 function faixaTitulo(faixa) {
@@ -40,7 +45,9 @@ export function render(ctx) {
       <span>${area
     ? `Recorte de área <strong>${escapeHtml(areaSelecionada.label)}</strong>${areaSelecionada.inferida ? ' — inclui classificação inferida (S/E)' : ''}, aplicado pelo backend nas faixas e na recorrência.`
     : 'Todas as áreas da Prefeitura.'}</span>
-    </div>`;
+    </div>
+
+    <div data-region="faixas-config"></div>`;
 
   if (!competencia) {
     el.innerHTML += `<section class="panel"><div class="empty-state">
@@ -53,16 +60,41 @@ export function render(ctx) {
 
   el.innerHTML += '<div data-region="supersalarios"></div>';
   const region = el.querySelector('[data-region="supersalarios"]');
+  const faixasRegion = el.querySelector('[data-region="faixas-config"]');
+  let configFaixas = normalizarConfig(null);
+  let faixasIndisponiveis = false;
   let disposePanel = null;
   let chartTipo = null;
   let chartRecorrencia = null;
+  let destroyed = false;
 
-  disposePanel = createAsyncPanel(region, {
+  const renderFaixasBar = () => {
+    if (!faixasRegion) return;
+    faixasRegion.innerHTML = faixasBarHtml(configFaixas, { indisponivel: faixasIndisponiveis });
+    faixasRegion.querySelector('[data-editar-faixas]')?.addEventListener('click', () => {
+      openFaixasEditor({
+        config: configFaixas,
+        onSaved: (config) => {
+          configFaixas = normalizarConfig(config);
+          faixasIndisponiveis = false;
+          renderFaixasBar();
+          mountPanel();
+        },
+      });
+    });
+  };
+
+  const panelOptions = () => ({
     skeleton: 'cards',
     delay: 1000,
     unavailableOn404: true,
     loadingText: 'Consultando faixas de valor e recorrência…',
-    load: () => api.getAnalyticsSupersalarios({ competencia, conjunto, faixas: FAIXAS_PADRAO, area }),
+    load: () => api.getAnalyticsSupersalarios({
+      competencia,
+      conjunto,
+      faixas: faixasParam(configFaixas),
+      area,
+    }),
     render: (target, data) => {
       chartTipo?.dispose();
       chartTipo = null;
@@ -101,7 +133,11 @@ export function render(ctx) {
 
         <div class="callout callout-warn" style="margin-top:14px">
           ${icon('alert', 'icon icon-sm')}
-          <span><strong>Faixas analíticas, não limites jurídicos.</strong> Os pisos de R$ 20/30/40/50 mil são recortes definidos para esta análise (prompt mestre §9.3). Não correspondem ao teto constitucional, a nenhuma norma e não indicam, por si, irregularidade. As faixas são cumulativas: não devem ser somadas entre si.</span>
+          <span><strong>Faixas analíticas, não limites jurídicos.</strong> Os pisos atuais são
+          ${configFaixas.faixas.map((faixa) => `<strong>${escapeHtml(money(faixa))}</strong>`).join(' · ')}
+          (usa a configuração vigente, editável na barra acima). Não correspondem ao teto constitucional,
+          a nenhuma norma e não indicam, por si, irregularidade. As faixas são cumulativas: não devem
+          ser somadas entre si.</span>
         </div>
 
         <div class="grid grid-2" style="margin-top:14px">
@@ -324,7 +360,33 @@ export function render(ctx) {
     },
   });
 
+  const mountPanel = () => {
+    disposePanel?.();
+    disposePanel = createAsyncPanel(region, panelOptions());
+  };
+
+  renderFaixasBar();
+  mountPanel();
+
+  // Carrega a configuração salva sem bloquear a tela; se mudar, refaz a consulta.
+  api.getConfigFaixas()
+    .then((raw) => {
+      if (destroyed) return;
+      const proxima = normalizarConfig(raw);
+      const mudou = faixasParam(proxima) !== faixasParam(configFaixas);
+      configFaixas = proxima;
+      faixasIndisponiveis = false;
+      renderFaixasBar();
+      if (mudou) mountPanel();
+    })
+    .catch(() => {
+      if (destroyed) return;
+      faixasIndisponiveis = true;
+      renderFaixasBar();
+    });
+
   return () => {
+    destroyed = true;
     disposePanel?.();
     chartTipo?.dispose();
     chartRecorrencia?.dispose();

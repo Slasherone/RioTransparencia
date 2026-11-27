@@ -264,7 +264,45 @@ export function render(ctx) {
         <li>Bruto e líquido são valores oficiais independentes; a soma dos descontos não reproduz necessariamente o líquido (D048).</li>
       </ul>
 
-      <h2>13. Referências internas</h2>
+      <h2>13. Comparação contextual e supressão por k</h2>
+      <p>O painel de <strong>comparação contextual</strong> posiciona o <strong>maior registro da matrícula</strong> na competência escolhida dentro de um grupo: órgão, área ou conjunto inteiro. Órgão e área usam o <span class="mono">mapeamento_ua@1</span>, próprio e não oficial. “Conjunto inteiro” é o conjunto de folha declarado, não a Prefeitura completa.</p>
+      <ul>
+        <li>A unidade de comparação é o <strong>registro de pagamento</strong>, não a pessoa. “Matrículas distintas” conta identificadores e não consolida vínculos.</li>
+        <li><strong>k mínimo = 5.</strong> Quando o grupo tem menos de 5 registros <em>ou</em> menos de 5 matrículas distintas, posição, percentil, média, mediana e demais percentis são <strong>suprimidos</strong>; permanecem apenas as contagens (<span class="mono">n_registros</span>, <span class="mono">n_matriculas</span>). A interface não estima os valores omitidos.</li>
+        <li>O <strong>percentil</strong> é de 0 a 100 e corresponde ao percentual de registros do grupo com valor menor ou igual ao alvo.</li>
+        <li>A referência declarada é a <strong>mediana</strong>; as diferenças são alvo − mediana, em valor absoluto e em percentual.</li>
+        <li>Posição elevada ou valor acima da mediana <strong>não comprova irregularidade</strong>. O painel apenas descreve a posição relativa.</li>
+      </ul>
+
+      <h2>14. Linha do tempo: ausência ≠ desligamento</h2>
+      <p>A linha do tempo lista eventos observados a partir das competências em que a matrícula aparece: primeira e última observação, mudança de unidade (<code>SIGLA_UA</code>), mudança de tipo de folha, lacuna de registro, variação remuneratória acima do limiar e múltiplos vínculos na mesma competência.</p>
+      <ul>
+        <li>A janela é limitada ao número de competências solicitado (a interface usa 70) e o limiar padrão de variação é 30%, ambos parâmetros do contrato.</li>
+        <li><strong>Ausência de registro não confirma desligamento.</strong> A fonte não traz situação funcional, admissão ou exoneração; uma competência vazia pode ter outras causas.</li>
+        <li>Mudança de unidade reflete <strong>lotação em unidade administrativa</strong>, não necessariamente mudança de vínculo.</li>
+        <li>Valores e variações são os da API; a interface apenas formata e nunca recalcula a variação.</li>
+      </ul>
+
+      <h2>15. Preços nominais e corrigidos (IPCA)</h2>
+      <p>As séries históricas e a evolução por órgão aceitam <span class="mono">precos=nominal|real</span> e, opcionalmente, <span class="mono">referencia=AAAAMM</span>. A correção usa o IPCA do IBGE/SIDRA (série 1737, variável 2266) e é aplicada <strong>apenas a valores monetários</strong>; contagens de registros não são corrigidas.</p>
+      <ul>
+        <li>Toda resposta traz um objeto <span class="mono">correcao</span> com tipo, série, mês de referência, fonte, data de obtenção e observação.</li>
+        <li>O mês de referência padrão da tela é a competência final selecionada; ele fica visível junto ao gráfico.</li>
+        <li>Se a série do IPCA não estiver disponível, o backend responde com valores <strong>nominais</strong>, <span class="mono">correcao.tipo="nominal"</span>, <span class="mono">observacao="serie_ipca_indisponivel"</span> e o aviso <span class="mono">ipca_indisponivel</span>. A interface exibe o fallback explicitamente e não estima índices.</li>
+        <li>O funcionamento nominal não depende da disponibilidade do IPCA.</li>
+      </ul>
+
+      <h2>16. Faixas configuráveis e versionamento</h2>
+      <p>As faixas de remuneração de <strong>Supersalários</strong> e <strong>Distribuição</strong> podem ser editadas na própria tela e são persistidas no backend (<span class="mono">/api/configuracoes/faixas</span>). A configuração traz <span class="mono">chave</span>, <span class="mono">faixas</span>, <span class="mono">versao</span>, <span class="mono">origem</span> (<span class="mono">padrao</span> ou <span class="mono">configurado</span>) e <span class="mono">updated_at</span>.</p>
+      <p>Em <strong>Distribuição</strong>, os limites configurados são convertidos em intervalos (do zero ao primeiro limite, entre limites consecutivos e a partir do último), formato aceito pelo endpoint de distribuição. Em <strong>Supersalários</strong>, os mesmos limites são usados como pisos inclusivos absolutos.</p>
+      <ul>
+        <li>São aceitos de 1 a 10 valores positivos, em <strong>ordem crescente estrita e sem duplicidade</strong>; valores inválidos recebem erro 422 e a mensagem do backend é exibida.</li>
+        <li>Salvar cria uma nova versão e refaz a consulta da tela. A versão anterior não é alterada retroativamente.</li>
+        <li>Se a leitura falhar, a tela continua com o padrão do projeto e informa a indisponibilidade, sem bloquear a análise.</li>
+        <li>As faixas são <strong>filtros analíticos cumulativos</strong>, não limites jurídicos, não o teto constitucional e não um juízo sobre a remuneração.</li>
+      </ul>
+
+      <h2>17. Referências internas</h2>
       <p><code>docs/DATA_SOURCES.md</code> §6 (grão, chave, identidade contábil, normalização, cobertura do mapeamento) · <code>docs/DECISION_LOG.md</code> D023, D042, D046, D048, D049, D053 · <code>docs/REFERENCIAS_EXTERNAS.md</code> §2 (teto) e §4 (mapeamento) · <code>docs/ARCHITECTURE.md</code> §12 · <code>docs/DATA_MODEL.md</code>. Esta página reproduz apenas agregados; nenhuma linha individual é citada.</p>
     </article>
 

@@ -16,6 +16,7 @@ from riotransparencia.api.deps import get_analytics_service
 from riotransparencia.api.schemas import (
     AnomaliasRegistrosResponse,
     AnomaliasResponse,
+    ComparacaoResponse,
     ComposicaoResponse,
     ConcentracaoResponse,
     DistribuicaoResponse,
@@ -28,8 +29,14 @@ from riotransparencia.api.schemas import (
     SerieResponse,
     SupersalariosResponse,
     TetoResponse,
+    TimelineResponse,
 )
-from riotransparencia.api.services.analytics import AnalyticsService
+from riotransparencia.api.services.analytics import (
+    K_MINIMO_PADRAO,
+    LIMIAR_VARIACAO_MAXIMO,
+    LIMIAR_VARIACAO_PADRAO,
+    AnalyticsService,
+)
 
 router = APIRouter(prefix="/analytics", tags=["analytics"])
 
@@ -52,6 +59,17 @@ AreaQuery = Annotated[
             "Recorte por área do mapeamento_ua@1: Saúde, Educação, Administração, "
             "Outros ou Não classificado. Aplicado no SQL, nunca em Python."
         )
+    ),
+]
+PrecosQuery = Annotated[
+    Literal["nominal", "real"],
+    Query(description="Valores nominais (padrão) ou corrigidos pelo IPCA."),
+]
+ReferenciaQuery = Annotated[
+    str | None,
+    Query(
+        pattern=r"^\d{6}$",
+        description="Competência de referência do IPCA (padrão: fim do intervalo).",
     ),
 ]
 
@@ -84,9 +102,16 @@ def serie(
         Query(description="Métrica da série."),
     ] = "registros",
     area: AreaQuery = None,
+    precos: PrecosQuery = "nominal",
+    referencia: ReferenciaQuery = None,
 ) -> SerieResponse:
-    """Série por competência; valores monetários voltam como string decimal."""
-    return service.serie(conjunto, metrica, de, ate, area)
+    """Série por competência; valores monetários voltam como string decimal.
+
+    Com ``precos=real``, o bloco ``correcao`` informa a série oficial do IPCA e
+    a referência. Se a série não estiver disponível, a resposta volta nominal
+    com aviso explícito — o funcionamento nominal nunca depende da rede.
+    """
+    return service.serie(conjunto, metrica, de, ate, area, precos, referencia)
 
 
 @router.get("/distribuicao", response_model=DistribuicaoResponse)
@@ -160,13 +185,17 @@ def evolucao_tipo(
     service: ServiceDep,
     de: Annotated[str, Query(pattern=r"^\d{6}$", description="Competência inicial.")],
     ate: Annotated[str, Query(pattern=r"^\d{6}$", description="Competência final.")],
-    tipos: Annotated[str, Query(description="Até 5 tipos de folha separados por vírgula.")],
+    tipos: Annotated[
+        str, Query(max_length=500, description="Até 5 tipos de folha separados por vírgula.")
+    ],
     metrica: Annotated[
         Literal["registros", "soma_bruto"], Query(description="Métrica das séries.")
     ] = "registros",
+    precos: PrecosQuery = "nominal",
+    referencia: ReferenciaQuery = None,
 ) -> EvolucaoTipoResponse:
     """Séries paralelas de até cinco tipos no período; não soma naturezas distintas."""
-    return service.evolucao_tipo(de, ate, tipos, metrica)
+    return service.evolucao_tipo(de, ate, tipos, metrica, precos, referencia)
 
 
 @router.get("/orgaos", response_model=OrgaosResponse)
@@ -190,15 +219,21 @@ def evolucao_orgao(
     de: Annotated[str, Query(pattern=r"^\d{6}$", description="Competência inicial.")],
     ate: Annotated[str, Query(pattern=r"^\d{6}$", description="Competência final.")],
     orgaos: Annotated[
-        str, Query(description="Até 5 identificadores de órgão separados por vírgula.")
+        str,
+        Query(
+            max_length=500,
+            description="Até 5 identificadores de órgão separados por vírgula.",
+        ),
     ],
     conjunto: ConjuntoQuery = None,
     metrica: Annotated[
         Literal["registros", "soma_bruto"], Query(description="Métrica das séries.")
     ] = "registros",
+    precos: PrecosQuery = "nominal",
+    referencia: ReferenciaQuery = None,
 ) -> EvolucaoOrgaoResponse:
     """Séries paralelas de até cinco órgãos; órgão sem dados volta vazio com aviso."""
-    return service.evolucao_orgao(de, ate, conjunto, metrica, orgaos)
+    return service.evolucao_orgao(de, ate, conjunto, metrica, orgaos, precos, referencia)
 
 
 @router.get("/supersalarios", response_model=SupersalariosResponse)
@@ -291,6 +326,83 @@ def teto(
     indicativa e nunca conclusão jurídica.
     """
     return service.teto(competencia, conjunto)
+
+
+@router.get("/comparacao", response_model=ComparacaoResponse)
+def comparacao(
+    matricula: Annotated[
+        str,
+        Query(
+            min_length=1,
+            max_length=32,
+            pattern=r"^[0-9A-Za-z._-]+$",
+            description="Matrícula como texto exato; zeros à esquerda são preservados.",
+        ),
+    ],
+    service: ServiceDep,
+    competencia: Annotated[
+        str | None,
+        Query(
+            pattern=r"^\d{6}$",
+            description="Competência comparada; padrão: a mais recente da matrícula.",
+        ),
+    ] = None,
+    conjunto: ConjuntoQuery = None,
+    grupo: Annotated[
+        Literal["orgao", "area", "geral"],
+        Query(description="Grupo de referência: mesmo órgão, mesma área ou Prefeitura."),
+    ] = "orgao",
+    metrica: Annotated[
+        Literal["bruto", "liquido"], Query(description="Valor comparado.")
+    ] = "bruto",
+    k_minimo: Annotated[
+        int,
+        Query(
+            ge=1,
+            le=100,
+            description="Mínimo de registros e de matrículas para exibir estatísticas.",
+        ),
+    ] = K_MINIMO_PADRAO,
+) -> ComparacaoResponse:
+    """**Porta detalhada (D023):** compara um registro com um grupo de referência.
+
+    Devolve apenas agregados do grupo; nenhum nome ou matrícula de terceiros.
+    Grupos menores que ``k_minimo`` têm as estatísticas suprimidas.
+    """
+    return service.comparacao(matricula, competencia, conjunto, grupo, metrica, k_minimo)
+
+
+@router.get("/timeline", response_model=TimelineResponse)
+def timeline(
+    matricula: Annotated[
+        str,
+        Query(
+            min_length=1,
+            max_length=32,
+            pattern=r"^[0-9A-Za-z._-]+$",
+            description="Matrícula como texto exato; zeros à esquerda são preservados.",
+        ),
+    ],
+    service: ServiceDep,
+    conjunto: ConjuntoQuery = None,
+    limite_competencias: Annotated[
+        int, Query(ge=1, le=70, description="Competências mais recentes da matrícula.")
+    ] = 70,
+    limiar_variacao: Annotated[
+        float,
+        Query(
+            ge=0,
+            le=float(LIMIAR_VARIACAO_MAXIMO),
+            description="Variação percentual mínima para evento.",
+        ),
+    ] = float(LIMIAR_VARIACAO_PADRAO),
+) -> TimelineResponse:
+    """**Porta detalhada (D023):** eventos observacionais de uma matrícula.
+
+    Não infere admissão, desligamento ou situação funcional. Ausência de
+    registro vira lacuna, nunca conclusão.
+    """
+    return service.timeline(matricula, conjunto, limite_competencias, limiar_variacao)
 
 
 @router.get("/perfil", response_model=PerfilResponse)

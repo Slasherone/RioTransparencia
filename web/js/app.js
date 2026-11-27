@@ -119,6 +119,13 @@ const ROUTES = {
     beta: true,
     load: () => import('./views/perfil.js'),
   },
+  comparacoes: {
+    label: 'Comparações',
+    group: 'Indivíduo',
+    icon: 'scale',
+    beta: true,
+    load: () => import('./views/comparacoes.js'),
+  },
   metodologia: {
     label: 'Metodologia',
     group: 'Referência',
@@ -143,7 +150,7 @@ const NAV_GROUPS = [
       'teto',
     ],
   },
-  { label: 'Indivíduo', items: ['perfil'] },
+  { label: 'Indivíduo', items: ['perfil', 'comparacoes'] },
   { label: 'Referência', items: ['metodologia'] },
 ];
 

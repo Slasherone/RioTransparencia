@@ -500,6 +500,14 @@ Consequências:
 | `v_ipca` | mês | série versionada |
 | `v_meta_build` | run | linhagem de build |
 
+> **Nota de implementação (2026-11-26, D051/D058).** Já existem em `etl/views.py`:
+> `fact_pagamento`, `v_pagamento`, `v_chave_registro`, `v_desvio_liquido`,
+> `v_folha_conjunto`, `v_unidade`, `v_vinculo_competencia` e
+> `v_matricula_competencia`. As três últimas preservam
+> `conjunto_id`/`conjunto_versao` no grão e **não** aplicam o mapeamento
+> `SIGLA_UA → órgão` (feito no serviço, D058). `v_tipo_folha_catalogo`, `v_ipca`
+> e `v_meta_build` permanecem pendentes.
+
 `fact_pagamento` (forma conceitual):
 
 ```sql
@@ -767,12 +775,20 @@ escrito à mão em paralelo.
 | Investigações | `/investigacoes` | SQLite |
 | Exportações | `/exportacoes` | CSV/XLSX/PDF com envelope embutido |
 
+> **Nota de implementação (2026-11-26, D059–D064).** Sob o prefixo real `/api`
+> já estão publicados: `/api/analytics/comparacao` (grupo `orgao|area|geral`,
+> supressão por `k`), `/api/analytics/timeline` (eventos observacionais),
+> `precos=nominal|real` em `serie`, `evolucao-tipo` e `evolucao-orgao`, e
+> `/api/configuracoes/faixas` (GET/PUT versionado). A migração para `/api/v1`
+> continua pendente (D063).
+
 ### 11.3 Fronteira de privacidade no serviço
 
 Dois modos explícitos:
 
 - **agregado** — usado por dashboards e pelo Rio Copilot; nenhuma linha individual;
-  grupos com menos de `k` (padrão 5) registros são suprimidos ou agregados;
+  grupos com menos de `k` (padrão 5) registros **ou** de `k` matrículas distintas são
+  suprimidos ou agregados;
 - **detalhado** — rankings, perfis e exportações; retorna nomes e matrículas; só é
   alcançável por ação explícita do usuário na UI local.
 
@@ -815,7 +831,8 @@ reprocessamento — nunca resultado parcial silencioso.
 | `conjunto_registry` | versões de conjuntos de folha | proposto |
 | `indicador_registry` | especificações versionadas | proposto |
 | `investigacoes`, `evidencias`, `comentarios` | Fase 7 | futuro |
-| `regras`, `alertas`, `favoritos`, `configuracoes` | Fases 7/8 | futuro |
+| `configuracoes` | parâmetros versionados (faixas) | **existe** (D062) |
+| `regras`, `alertas`, `favoritos` | Fases 7/8 | futuro |
 
 Regras:
 - SQLite é **transacional e operacional**, nunca armazenamento analítico;

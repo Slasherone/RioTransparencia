@@ -7,6 +7,7 @@ from typing import cast
 from fastapi import Request
 
 from riotransparencia.api.services.analytics import AnalyticsService
+from riotransparencia.api.services.configuracoes import ConfiguracoesService
 from riotransparencia.api.services.metadata import MetadataService
 
 
@@ -18,3 +19,8 @@ def get_metadata_service(request: Request) -> MetadataService:
 def get_analytics_service(request: Request) -> AnalyticsService:
     """Serviço analítico compartilhado da aplicação (cache de 30 s por rota)."""
     return cast(AnalyticsService, request.app.state.analytics_service)
+
+
+def get_configuracoes_service(request: Request) -> ConfiguracoesService:
+    """Serviço de configurações operacionais (SQLite, escrita validada)."""
+    return cast(ConfiguracoesService, request.app.state.configuracoes_service)

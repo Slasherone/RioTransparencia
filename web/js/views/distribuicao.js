@@ -15,6 +15,13 @@ import {
   pct,
 } from '../utils.js';
 import { mountChart } from '../components/charts.js';
+import {
+  faixasBarHtml,
+  faixasParam,
+  faixasRanges,
+  normalizarConfig,
+  openFaixasEditor,
+} from '../components/faixas.js';
 
 function faixaRange(faixa) {
   const min = faixa?.minimo === null || faixa?.minimo === undefined ? 'sem limite' : money(faixa.minimo);
@@ -33,7 +40,10 @@ export function render(ctx) {
     description: 'Quantidade de registros por faixa de remuneração e percentis do conjunto selecionado. As faixas são recortes analíticos, não limites legais ou normativos.',
     iconName: 'bars',
     actions: `<a class="btn btn-sm" href="${routeHref('concentracao')}" data-nav>${icon('scale', 'icon icon-sm')} Concentração</a>`,
-  }) + filterContext(filters, { note: 'Faixas calculadas pelo backend; a interface não reclassifica registros.' });
+  }) + filterContext(filters, { note: 'Faixas calculadas pelo backend; a interface não reclassifica registros.' })
+    + '<div data-region="faixas-config"></div>'
+    + `<p class="analytics-note faixas-range-note">A Distribuição converte os limites configurados em intervalos
+        (0 até o primeiro limite, entre limites consecutivos e a partir do último). O backend calcula as faixas.</p>`;
 
   if (!competencia) {
     el.innerHTML += `<section class="panel"><div class="empty-state">
@@ -47,15 +57,42 @@ export function render(ctx) {
   el.innerHTML += '<div data-region="distribuicao"></div>';
 
   const region = el.querySelector('[data-region="distribuicao"]');
+  const faixasRegion = el.querySelector('[data-region="faixas-config"]');
+  let configFaixas = normalizarConfig(null);
+  let faixasIndisponiveis = false;
   let disposePanel = null;
   let chart = null;
+  let destroyed = false;
 
-  disposePanel = createAsyncPanel(region, {
+  const renderFaixasBar = () => {
+    if (!faixasRegion) return;
+    faixasRegion.innerHTML = faixasBarHtml(configFaixas, {
+      indisponivel: faixasIndisponiveis,
+      label: 'Limites em uso',
+    });
+    faixasRegion.querySelector('[data-editar-faixas]')?.addEventListener('click', () => {
+      openFaixasEditor({
+        config: configFaixas,
+        onSaved: (config) => {
+          configFaixas = normalizarConfig(config);
+          faixasIndisponiveis = false;
+          renderFaixasBar();
+          mountPanel();
+        },
+      });
+    });
+  };
+
+  const panelOptions = () => ({
     skeleton: 'panel',
     delay: 1000,
     unavailableOn404: true,
     loadingText: 'Consultando distribuição por faixa…',
-    load: () => api.getAnalyticsDistribuicao({ competencia, conjunto }),
+    load: () => api.getAnalyticsDistribuicao({
+      competencia,
+      conjunto,
+      faixas: faixasRanges(configFaixas),
+    }),
     render: (target, data) => {
       chart?.dispose();
       chart = null;
@@ -197,7 +234,32 @@ export function render(ctx) {
     },
   });
 
+  const mountPanel = () => {
+    disposePanel?.();
+    disposePanel = createAsyncPanel(region, panelOptions());
+  };
+
+  renderFaixasBar();
+  mountPanel();
+
+  api.getConfigFaixas()
+    .then((raw) => {
+      if (destroyed) return;
+      const proxima = normalizarConfig(raw);
+      const mudou = faixasParam(proxima) !== faixasParam(configFaixas);
+      configFaixas = proxima;
+      faixasIndisponiveis = false;
+      renderFaixasBar();
+      if (mudou) mountPanel();
+    })
+    .catch(() => {
+      if (destroyed) return;
+      faixasIndisponiveis = true;
+      renderFaixasBar();
+    });
+
   return () => {
+    destroyed = true;
     disposePanel?.();
     chart?.dispose();
     chart = null;

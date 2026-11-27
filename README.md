@@ -20,6 +20,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\setup.ps1        # cria o amb
 powershell -ExecutionPolicy Bypass -File .\scripts\run_backend.ps1  # API em http://127.0.0.1:8000 (docs em /docs)
 powershell -ExecutionPolicy Bypass -File .\scripts\run_tests.ps1    # suíte de testes
 powershell -ExecutionPolicy Bypass -File .\scripts\update_data.ps1  # catálogo + coleta incremental + inspeção
+powershell -ExecutionPolicy Bypass -File .\scripts\update_ipca.ps1  # série oficial do IPCA (correção opcional)
 ```
 
 > Se a política de execução de scripts do Windows estiver habilitada, os comandos podem ser
@@ -42,7 +43,7 @@ data/                   # dados locais (fora do Git)
 - `instrucoes_projeto.md` — especificação funcional completa.
 - `AGENTS.md` — regras obrigatórias para agentes de IA neste repositório.
 - `docs/DATA_SOURCES.md` — fonte oficial, catálogo, formato, schema, grão e limitações.
-- `docs/OPERATIONS.md` — coleta, agendamento, backup, restauração e diagnóstico.
+- `docs/OPERATIONS.md` — coleta, agendamento, IPCA, backup, restauração e diagnóstico.
 - `docs/REFERENCIAS_EXTERNAS.md` — dicionário ausente, teto constitucional, série do IPCA.
 - `docs/ARCHITECTURE.md` — arquitetura de dados e software.
 - `docs/DATA_MODEL.md` — modelo conceitual e físico do armazenamento analítico.

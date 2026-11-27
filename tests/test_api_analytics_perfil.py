@@ -127,6 +127,7 @@ def test_perfil_zero_a_esquerda_nao_e_convertido(cliente) -> None:
 def test_perfil_e_porta_detalhada(cliente) -> None:
     resposta = cliente.get("/api/analytics/perfil?matricula=00010001")
     assert resposta.status_code == 200
+    assert resposta.headers.get("cache-control") == "no-store"
     corpo = resposta.json()
     assert corpo["matricula"] == "00010001"
     assert corpo["serie"][0]["valor_bruto"] == "20000.00"

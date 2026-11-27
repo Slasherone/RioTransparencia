@@ -10,6 +10,7 @@ import {
 } from '../ui.js';
 import {
   competenciaLabel,
+  dateTime,
   escapeAttr,
   escapeHtml,
   money,
@@ -24,6 +25,32 @@ const METRICAS = [
   { id: 'registros', label: 'Registros', moeda: false },
   { id: 'soma_bruto', label: 'Soma bruta', moeda: true },
 ];
+
+/** Bloco de proveniência da correção monetária (objeto `correcao` da API). */
+function correcaoHtml(correcao, { solicitadoReal = false } = {}) {
+  const c = correcao && typeof correcao === 'object' ? correcao : null;
+  if (!c) return '';
+  const real = c.tipo === 'real';
+  const fallback = solicitadoReal && !real;
+  const referencia = c.referencia ? `${c.referencia} · ${competenciaLabel(c.referencia)}` : '—';
+  return `<div class="correcao-box${fallback ? ' correcao-box-warn' : ''}">
+    <div class="correcao-head">${icon('coins', 'icon icon-sm')} Correção monetária
+      <span class="badge badge-${real ? 'ok' : 'neutral'}">${real ? 'real' : 'nominal'}</span>
+    </div>
+    <dl class="correcao-list">
+      <div><dt>Preços</dt><dd>${real ? 'Corrigidos (IPCA)' : 'Nominais'}</dd></div>
+      <div><dt>Série</dt><dd class="mono">${escapeHtml(c.serie ?? '—')}</dd></div>
+      <div><dt>Mês de referência</dt><dd class="mono">${escapeHtml(referencia)}</dd></div>
+      <div><dt>Fonte</dt><dd>${escapeHtml(c.fonte ?? '—')}</dd></div>
+      ${c.sha256 ? `<div><dt>Hash da série</dt><dd class="mono" title="${escapeAttr(c.sha256)}">${escapeHtml(String(c.sha256).slice(0, 16))}…</dd></div>` : ''}
+      <div><dt>Obtida em</dt><dd>${escapeHtml(dateTime(c.obtido_em))}</dd></div>
+    </dl>
+    ${fallback ? `<div class="callout callout-warn" style="margin-top:10px">
+      ${icon('alert', 'icon icon-sm')}
+      <span><strong>Série do IPCA indisponível.</strong> O backend respondeu com valores nominais${c.observacao ? ` (aviso <span class="mono">${escapeHtml(c.observacao)}</span>)` : ''}. Nenhum índice foi estimado pela interface.</span>
+    </div>` : (c.observacao ? `<p class="analytics-note" style="margin-top:8px">${escapeHtml(c.observacao)}</p>` : '')}
+  </div>`;
+}
 
 const CONFIANCA = {
   alta: ['ok', 'Alta'],
@@ -345,9 +372,21 @@ export function render(ctx) {
           <label for="org-ate">Até</label>
           <select id="org-ate" data-ate></select>
         </div>
+        <div class="field">
+          <label for="org-precos">Preços</label>
+          <select id="org-precos" data-precos>
+            <option value="nominal">Nominal</option>
+            <option value="real">Corrigido (IPCA)</option>
+          </select>
+        </div>
+        <div class="field" data-referencia-field>
+          <label for="org-referencia">Mês de referência</label>
+          <select id="org-referencia" data-referencia></select>
+        </div>
         <p class="analytics-note" style="margin-left:auto;max-width:360px">
           A série é calculada pelo backend para os órgãos escolhidos. Órgãos com classificação inferida aparecem marcados na legenda.
         </p>
+        <p class="analytics-note" data-precos-note style="flex-basis:100%"></p>
       </div>
       <div data-region="evolucao"></div>
     </section>`;
@@ -357,6 +396,11 @@ export function render(ctx) {
   const metricSelect = el.querySelector('[data-metrica]');
   const deSelect = el.querySelector('[data-de]');
   const ateSelect = el.querySelector('[data-ate]');
+  const precosSelect = el.querySelector('[data-precos]');
+  const referenciaSelect = el.querySelector('[data-referencia]');
+  const referenciaField = el.querySelector('[data-referencia-field]');
+  const precosNote = el.querySelector('[data-precos-note]');
+  let referenciaTouched = false;
 
   const competenciasDisponiveis = monthRangeOptions(competencias, competencia);
   const optionsHtml = [...competenciasDisponiveis]
@@ -375,6 +419,29 @@ export function render(ctx) {
     ateSelect.innerHTML = optionsHtml;
     ateSelect.value = competencia;
   }
+  if (referenciaSelect) {
+    referenciaSelect.innerHTML = optionsHtml;
+    referenciaSelect.value = competencia;
+  }
+
+  const syncPrecosUi = () => {
+    const meta = METRICAS.find((item) => item.id === (metricSelect?.value ?? METRICAS[0].id)) ?? METRICAS[0];
+    if (precosSelect) {
+      if (!meta.moeda) precosSelect.value = 'nominal';
+      precosSelect.disabled = !meta.moeda;
+    }
+    const real = meta.moeda && precosSelect?.value === 'real';
+    if (referenciaSelect) referenciaSelect.disabled = !real;
+    if (referenciaField) referenciaField.hidden = !real;
+    if (precosNote) {
+      precosNote.textContent = !meta.moeda
+        ? 'A métrica Registros é uma contagem e não é corrigida: o IPCA se aplica apenas a valores monetários.'
+        : real
+          ? 'Correção pelo IPCA aplicada aos valores monetários. Registros não são corrigidos.'
+          : 'Valores nominais, sem correção monetária.';
+    }
+  };
+  syncPrecosUi();
 
   let disposeOrgaos = null;
   let disposeEvolucao = null;
@@ -514,6 +581,9 @@ export function render(ctx) {
     const ate = ateSelect?.value ?? competencia;
     const ids = [...state.selected];
     const metrica = metricSelect?.value ?? METRICAS[0].id;
+    const meta = METRICAS.find((item) => item.id === metrica) ?? METRICAS[0];
+    const precosEfetivo = meta.moeda && precosSelect?.value === 'real' ? 'real' : 'nominal';
+    const referencia = precosEfetivo === 'real' ? (referenciaSelect?.value || ate) : '';
 
     if (!ids.length) {
       evolutionRegion.innerHTML = `<div class="org-chart-empty">${icon('activity', 'icon icon-sm')} Selecione ao menos um órgão na tabela para montar a série.</div>`;
@@ -534,6 +604,8 @@ export function render(ctx) {
         conjunto,
         metrica,
         orgaos: ids.join(','),
+        precos: precosEfetivo,
+        referencia,
       }),
       render: (target, data) => {
         const series = Array.isArray(data.series) ? data.series : [];
@@ -558,6 +630,7 @@ export function render(ctx) {
           <p class="analytics-note" style="margin-top:10px">
             ${escapeHtml(meta.label)} por competência, calculada no backend. Série agregada; nenhum registro individual é exibido.
           </p>
+          ${correcaoHtml(data.correcao, { solicitadoReal: precosEfetivo === 'real' })}
           <div style="margin-top:10px">${provenanceDetails(data.envelope, data.avisos)}</div>
         </div>`;
 
@@ -649,9 +722,25 @@ export function render(ctx) {
     });
   };
 
-  metricSelect?.addEventListener('change', mountEvolution);
+  metricSelect?.addEventListener('change', () => {
+    syncPrecosUi();
+    mountEvolution();
+  });
   deSelect?.addEventListener('change', mountEvolution);
-  ateSelect?.addEventListener('change', mountEvolution);
+  ateSelect?.addEventListener('change', () => {
+    if (!referenciaTouched && referenciaSelect && ateSelect?.value) {
+      referenciaSelect.value = ateSelect.value;
+    }
+    mountEvolution();
+  });
+  precosSelect?.addEventListener('change', () => {
+    syncPrecosUi();
+    mountEvolution();
+  });
+  referenciaSelect?.addEventListener('change', () => {
+    referenciaTouched = true;
+    mountEvolution();
+  });
 
   mountOrgaos();
 

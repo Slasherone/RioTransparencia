@@ -35,11 +35,12 @@ import threading
 import time
 from collections.abc import Callable
 from datetime import UTC, datetime
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 from typing import Any, TypeVar
 
 import duckdb
 
+from riotransparencia.analytics import ipca as ipca_mod
 from riotransparencia.analytics import mapeamento as mapeamento_mod
 from riotransparencia.analytics.mapeamento import (
     AREAS,
@@ -49,6 +50,11 @@ from riotransparencia.analytics.mapeamento import (
     mapear,
 )
 from riotransparencia.analytics.teto import teto_para
+from riotransparencia.analytics.timeline import (
+    SerieCompetencia,
+    construir_eventos,
+    resumo_janela,
+)
 from riotransparencia.api.errors import (
     ParametroInvalido,
     RecursoNaoEncontrado,
@@ -62,9 +68,14 @@ from riotransparencia.api.schemas import (
     AnomaliasRegistrosResponse,
     AnomaliasResponse,
     CoberturaMapeamento,
+    ComparacaoAlvo,
+    ComparacaoDiferencas,
+    ComparacaoGrupo,
+    ComparacaoResponse,
     ComposicaoResponse,
     ComposicaoTipo,
     ConcentracaoResponse,
+    CorrecaoInfo,
     DistribuicaoResponse,
     Envelope,
     EnvelopeConjunto,
@@ -97,6 +108,10 @@ from riotransparencia.api.schemas import (
     TetoInfo,
     TetoPorTipo,
     TetoResponse,
+    TimelineEvento,
+    TimelineJanela,
+    TimelineResponse,
+    TimelineResumo,
 )
 from riotransparencia.core.config import Settings
 from riotransparencia.etl.views import AnalyticsSession, open_session, reset_sessions
@@ -109,6 +124,22 @@ CACHE_TTL_SECONDS = 30.0
 CONJUNTO_PADRAO = "folha_mensal"
 FAIXAS_PADRAO = "0-5000,5000-10000,10000-20000,20000-50000,50000+"
 MAX_FAIXAS = 20
+
+#: Comparação contextual (spec §13): grupos fechados, nunca SQL livre.
+GRUPOS_COMPARACAO = ("orgao", "area", "geral")
+METRICAS_COMPARACAO: dict[str, str] = {
+    "bruto": "valor_bruto",
+    "liquido": "valor_liquido",
+}
+K_MINIMO_PADRAO = 5
+K_MINIMO_MAXIMO = 100
+
+#: Linha do tempo (spec §9.11): limiar percentual absoluto configurável.
+LIMIAR_VARIACAO_PADRAO = Decimal(30)
+LIMIAR_VARIACAO_MAXIMO = Decimal(1000)
+
+#: Correção monetária (spec §7.1): nominal é o padrão e nunca depende de rede.
+PRECOS = ("nominal", "real")
 
 #: Faixas absolutas padrão de supersalários (piso inclusivo, em reais).
 FAIXAS_SUPERSALARIO_PADRAO: tuple[Decimal, ...] = (
@@ -291,23 +322,40 @@ def _mapeamento_info() -> dict[str, str]:
 
 
 class _TTLCache:
-    """Cache em memória com expiração; chave é uma tupla imutável."""
+    """Cache em memória com expiração e limite de entradas.
 
-    def __init__(self, ttl_seconds: float) -> None:
+    Entradas expiradas são removidas a cada inserção e o total é limitado
+    (padrão 256). Isso evita retenção indefinida de chaves de rotas detalhadas
+    (matrícula) além do TTL declarado.
+    """
+
+    def __init__(self, ttl_seconds: float, max_entries: int = 256) -> None:
         self._ttl = ttl_seconds
+        self._max_entries = max(1, int(max_entries))
         self._entries: dict[tuple[Any, ...], tuple[float, Any]] = {}
         self._lock = threading.Lock()
+
+    def _purgar_expirados(self, agora: float) -> None:
+        expirados = [chave for chave, (expira, _) in self._entries.items() if expira <= agora]
+        for chave in expirados:
+            self._entries.pop(chave, None)
 
     def get_or_set(self, key: tuple[Any, ...], factory: Callable[[], T]) -> T:
         agora = time.monotonic()
         with self._lock:
+            self._purgar_expirados(agora)
             entrada = self._entries.get(key)
             if entrada is not None and entrada[0] > agora:
                 return entrada[1]
         # Cálculo fora do lock para não serializar consultas distintas.
         valor = factory()
         with self._lock:
-            self._entries[key] = (time.monotonic() + self._ttl, valor)
+            agora = time.monotonic()
+            self._purgar_expirados(agora)
+            if len(self._entries) >= self._max_entries:
+                mais_antiga = min(self._entries, key=lambda chave: self._entries[chave][0])
+                self._entries.pop(mais_antiga, None)
+            self._entries[key] = (agora + self._ttl, valor)
         return valor
 
 
@@ -320,6 +368,11 @@ def _money(value: Any) -> str | None:
             return format(value.quantize(Decimal("0.01")), "f")
         except ArithmeticError:
             return format(value, "f")
+    if isinstance(value, float):
+        return format(
+            Decimal(str(value)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP),
+            "f",
+        )
     return f"{float(value):.2f}"
 
 
@@ -515,6 +568,161 @@ class AnalyticsService:
     def _filtros_mapeamento(self, area: str | None) -> dict[str, Any]:
         return {"area": area, "mapeamento": _mapeamento_info()}
 
+    # ------------------------------------------------- correção monetária (IPCA)
+    def _validar_precos(self, precos: str | None) -> str:
+        valor = (precos or "nominal").strip().lower()
+        if valor not in PRECOS:
+            raise ParametroInvalido(
+                "precos deve ser 'nominal' ou 'real'.", campo="precos"
+            )
+        return valor
+
+    def _validar_referencia(self, referencia: str | None) -> str | None:
+        if referencia is None or not str(referencia).strip():
+            return None
+        texto = str(referencia).strip()
+        if _RE_COMPETENCIA.match(texto) is None or not 1 <= int(texto[4:]) <= 12:
+            raise ParametroInvalido(
+                "referencia deve seguir o formato AAAAMM.", campo="referencia"
+            )
+        return texto
+
+    def _ipca_serie(self):
+        """Série local do IPCA com cache curto; ``None`` quando ausente."""
+        return self._cache.get_or_set(
+            ("ipca", "serie"), lambda: ipca_mod.carregar(self._settings)
+        )
+
+    def _correcao_info(
+        self,
+        precos: str,
+        referencia: str | None,
+        competencias: list[str],
+        *,
+        monetaria: bool,
+        referencia_padrao: str | None = None,
+    ) -> tuple[CorrecaoInfo, list[str]]:
+        """Monta o bloco ``correcao`` sem nunca falhar a resposta.
+
+        ``tipo="real"`` só é declarado quando todas as competências monetárias
+        do recorte existem na série. Qualquer ausência volta nominal com aviso.
+        A referência padrão é o fim do intervalo consultado (``referencia_padrao``),
+        não a última competência que por acaso tem registro.
+        """
+        ref_solicitada = referencia or referencia_padrao
+        if precos == "nominal":
+            return CorrecaoInfo(tipo="nominal", referencia=ref_solicitada), []
+        if not monetaria:
+            return (
+                CorrecaoInfo(
+                    tipo="nominal",
+                    referencia=ref_solicitada,
+                    observacao="correcao_nao_aplicavel_a_contagem",
+                ),
+                ["correcao_ignorada_para_contagem"],
+            )
+        if not competencias:
+            return CorrecaoInfo(tipo="nominal", referencia=ref_solicitada), []
+        serie = self._ipca_serie()
+        if serie is None:
+            return (
+                CorrecaoInfo(
+                    tipo="nominal",
+                    referencia=ref_solicitada,
+                    observacao="serie_ipca_indisponivel",
+                ),
+                ["ipca_indisponivel"],
+            )
+        ref = ref_solicitada or serie.ultimo
+        if ref not in serie.serie:
+            return (
+                CorrecaoInfo(
+                    tipo="nominal",
+                    serie=serie.id,
+                    referencia=ref,
+                    fonte=serie.fonte,
+                    obtido_em=serie.obtido_em,
+                    sha256=serie.sha256,
+                    observacao="serie_ipca_indisponivel",
+                ),
+                ["ipca_indisponivel", f"referencia_fora_da_serie:{ref}"],
+            )
+        faltantes = [competencia for competencia in competencias if competencia not in serie.serie]
+        if faltantes:
+            return (
+                CorrecaoInfo(
+                    tipo="nominal",
+                    serie=serie.id,
+                    referencia=ref,
+                    fonte=serie.fonte,
+                    obtido_em=serie.obtido_em,
+                    sha256=serie.sha256,
+                    observacao="serie_ipca_indisponivel",
+                ),
+                ["ipca_indisponivel", f"ipca_sem_competencia:{faltantes[0]}"],
+            )
+        return (
+            CorrecaoInfo(
+                tipo="real",
+                serie=serie.id,
+                referencia=ref,
+                fonte=serie.fonte,
+                obtido_em=serie.obtido_em,
+                sha256=serie.sha256,
+            ),
+            [],
+        )
+
+    def _corrigir_pontos(
+        self, pontos: list[SeriePonto], correcao: CorrecaoInfo
+    ) -> list[SeriePonto]:
+        """Aplica o fator do IPCA a pontos monetários; mantém tudo em Decimal."""
+        if correcao.tipo != "real" or correcao.referencia is None:
+            return pontos
+        serie = self._ipca_serie()
+        if serie is None:
+            return pontos
+        corrigidos: list[SeriePonto] = []
+        for ponto in pontos:
+            valor = ponto.valor
+            if not isinstance(valor, str):
+                corrigidos.append(ponto)
+                continue
+            try:
+                fator = ipca_mod.fator(serie, ponto.competencia, correcao.referencia)
+                corrigido = ipca_mod.deflacionar(Decimal(valor), fator)
+            except (ipca_mod.IpcaIndisponivel, ValueError):
+                corrigidos.append(ponto)
+                continue
+            corrigidos.append(SeriePonto(competencia=ponto.competencia, valor=_money(corrigido)))
+        return corrigidos
+
+    # --------------------------------------------------------- comparação (k)
+    def _validar_grupo(self, grupo: str | None) -> str:
+        valor = (grupo or "orgao").strip().lower()
+        if valor not in GRUPOS_COMPARACAO:
+            raise ParametroInvalido(
+                "grupo deve ser 'orgao', 'area' ou 'geral'.", campo="grupo"
+            )
+        return valor
+
+    def _validar_metrica_comparacao(self, metrica: str | None) -> str:
+        valor = (metrica or "bruto").strip().lower()
+        if valor not in METRICAS_COMPARACAO:
+            raise ParametroInvalido(
+                "metrica deve ser 'bruto' ou 'liquido'.", campo="metrica"
+            )
+        return valor
+
+    def _validar_limiar_variacao(self, limiar: Decimal | float | None) -> Decimal:
+        valor = LIMIAR_VARIACAO_PADRAO if limiar is None else Decimal(str(limiar))
+        if valor < 0 or valor > LIMIAR_VARIACAO_MAXIMO:
+            raise ParametroInvalido(
+                f"limiar_variacao deve estar entre 0 e {LIMIAR_VARIACAO_MAXIMO}.",
+                campo="limiar_variacao",
+            )
+        return valor
+
     def _etl_run_ids(self, competencias: list[str]) -> list[str]:
         if not competencias:
             return []
@@ -658,6 +866,8 @@ class AnalyticsService:
         de: str,
         ate: str,
         area: str | None = None,
+        precos: str = "nominal",
+        referencia: str | None = None,
     ) -> SerieResponse:
         """Série por competência para uma métrica e um conjunto."""
         if metrica not in METRICAS_SERIE:
@@ -665,11 +875,30 @@ class AnalyticsService:
         conjunto_id, conjunto_versao = self._resolver_conjunto(conjunto)
         de, ate = self._validar_periodo(de, ate)
         area = self._validar_area(area)
-        chave = ("serie", conjunto_id, conjunto_versao, metrica, de, ate, area)
+        precos = self._validar_precos(precos)
+        referencia = self._validar_referencia(referencia)
+        chave = (
+            "serie",
+            conjunto_id,
+            conjunto_versao,
+            metrica,
+            de,
+            ate,
+            area,
+            precos,
+            referencia,
+        )
         return self._cache.get_or_set(
             chave,
             lambda: self._calcular_serie(
-                conjunto_id, conjunto_versao, metrica, de, ate, area
+                conjunto_id,
+                conjunto_versao,
+                metrica,
+                de,
+                ate,
+                area,
+                precos,
+                referencia,
             ),
         )
 
@@ -681,6 +910,8 @@ class AnalyticsService:
         de: str,
         ate: str,
         area: str | None = None,
+        precos: str = "nominal",
+        referencia: str | None = None,
     ) -> SerieResponse:
         expressao, monetaria = METRICAS_SERIE[metrica]
         sql = f"""
@@ -700,7 +931,12 @@ class AnalyticsService:
             for linha in linhas
         ]
         competencias = [ponto.competencia for ponto in pontos]
-        avisos = self._avisos_area(area)
+        correcao, avisos_correcao = self._correcao_info(
+            precos, referencia, competencias, monetaria=monetaria, referencia_padrao=ate
+        )
+        avisos = self._avisos_area(area) + avisos_correcao
+        if correcao.tipo == "real":
+            pontos = self._corrigir_pontos(pontos, correcao)
         if not pontos:
             avisos.insert(0, f"sem_registros:{conjunto_id}@{conjunto_versao}")
         envelope = self._envelope(
@@ -712,6 +948,8 @@ class AnalyticsService:
                 "metrica": metrica,
                 "de": de,
                 "ate": ate,
+                "precos": correcao.tipo,
+                "referencia": correcao.referencia,
                 **self._filtros_mapeamento(area),
             },
             [
@@ -721,9 +959,23 @@ class AnalyticsService:
                 ),
                 "multiplicidade de chave de negócio é preservada; não há consolidação (D027).",
                 "a comparação entre competências só é válida dentro do mesmo conjunto (D026).",
+                (
+                    "valores nominais são o padrão; quando a correção pelo IPCA está "
+                    "ativa, o bloco correcao informa série, referência, fonte e data."
+                ),
+                (
+                    "a correção monetária é leitura deflacionada do mesmo valor oficial; "
+                    "ela não altera o dado publicado nem o líquido oficial (D034)."
+                ),
             ],
         )
-        return SerieResponse(metrica=metrica, pontos=pontos, envelope=envelope, avisos=avisos)
+        return SerieResponse(
+            metrica=metrica,
+            pontos=pontos,
+            correcao=correcao,
+            envelope=envelope,
+            avisos=avisos,
+        )
 
     # ---------------------------------------------------------- 3) distribuição
     @_resiliente
@@ -1196,15 +1448,36 @@ class AnalyticsService:
 
     # ----------------------------------------------------- 7) evolução por tipo
     @_resiliente
-    def evolucao_tipo(self, de: str, ate: str, tipos: str, metrica: str) -> EvolucaoTipoResponse:
+    def evolucao_tipo(
+        self,
+        de: str,
+        ate: str,
+        tipos: str,
+        metrica: str,
+        precos: str = "nominal",
+        referencia: str | None = None,
+    ) -> EvolucaoTipoResponse:
         """Série de até cinco tipos de folha no período."""
         de, ate = self._validar_periodo(de, ate)
         if metrica not in METRICAS_EVOLUCAO:
             raise ParametroInvalido(f"métrica desconhecida: {metrica!r}.", campo="metrica")
         lista = self._parse_tipos(tipos)
-        chave = ("evolucao-tipo", de, ate, tuple(lista), metrica)
+        precos = self._validar_precos(precos)
+        referencia = self._validar_referencia(referencia)
+        chave = (
+            "evolucao-tipo",
+            de,
+            ate,
+            tuple(lista),
+            metrica,
+            precos,
+            referencia,
+        )
         return self._cache.get_or_set(
-            chave, lambda: self._calcular_evolucao(de, ate, lista, metrica)
+            chave,
+            lambda: self._calcular_evolucao(
+                de, ate, lista, metrica, precos, referencia
+            ),
         )
 
     def _parse_tipos(self, tipos: str) -> list[str]:
@@ -1222,7 +1495,13 @@ class AnalyticsService:
         return unicos
 
     def _calcular_evolucao(
-        self, de: str, ate: str, tipos: list[str], metrica: str
+        self,
+        de: str,
+        ate: str,
+        tipos: list[str],
+        metrica: str,
+        precos: str = "nominal",
+        referencia: str | None = None,
     ) -> EvolucaoTipoResponse:
         expressao, monetaria = METRICAS_EVOLUCAO[metrica]
         marcadores = ", ".join("?" for _ in tipos)
@@ -1243,15 +1522,30 @@ class AnalyticsService:
                     valor=_money(valor) if monetaria else int(valor),
                 )
             )
-        series = [
-            EvolucaoTipoSerie(tipo_folha=tipo, pontos=por_tipo.get(tipo, [])) for tipo in tipos
+        competencias = sorted({ponto.competencia for serie in por_tipo.values() for ponto in serie})
+        correcao, avisos_correcao = self._correcao_info(
+            precos, referencia, competencias, monetaria=monetaria, referencia_padrao=ate
+        )
+        series = []
+        for tipo in tipos:
+            pontos = por_tipo.get(tipo, [])
+            if correcao.tipo == "real":
+                pontos = self._corrigir_pontos(pontos, correcao)
+            series.append(EvolucaoTipoSerie(tipo_folha=tipo, pontos=pontos))
+        avisos = avisos_correcao + [
+            f"tipo_sem_dados:{tipo}" for tipo in tipos if not por_tipo.get(tipo)
         ]
-        avisos = [f"tipo_sem_dados:{tipo}" for tipo in tipos if not por_tipo.get(tipo)]
-        competencias = sorted({ponto.competencia for serie in series for ponto in serie.pontos})
         envelope = self._envelope(
             competencias,
             None,
-            {"de": de, "ate": ate, "tipos": tipos, "metrica": metrica},
+            {
+                "de": de,
+                "ate": ate,
+                "tipos": tipos,
+                "metrica": metrica,
+                "precos": correcao.tipo,
+                "referencia": correcao.referencia,
+            },
             [
                 (
                     "a rota compara tipos do domínio aberto; não afirma que tenham a "
@@ -1262,9 +1556,15 @@ class AnalyticsService:
                     "folha_mensal ou complementos para um recorte declarado."
                 ),
                 "meses sem publicação não aparecem; nenhum valor é interpolado.",
+                (
+                    "a correção pelo IPCA é opcional; o bloco correcao informa se os "
+                    "valores são nominais ou reais e qual referência foi usada."
+                ),
             ],
         )
-        return EvolucaoTipoResponse(series=series, envelope=envelope, avisos=avisos)
+        return EvolucaoTipoResponse(
+            series=series, correcao=correcao, envelope=envelope, avisos=avisos
+        )
 
     # ---------------------------------------------- 7b) recorte por órgão (D053)
     @_resiliente
@@ -1432,6 +1732,8 @@ class AnalyticsService:
         conjunto: str | None,
         metrica: str,
         orgaos: str,
+        precos: str = "nominal",
+        referencia: str | None = None,
     ) -> EvolucaoOrgaoResponse:
         """Séries paralelas de até cinco órgãos no período."""
         if metrica not in METRICAS_EVOLUCAO:
@@ -1439,6 +1741,8 @@ class AnalyticsService:
         de, ate = self._validar_periodo(de, ate)
         conjunto_id, conjunto_versao = self._resolver_conjunto(conjunto)
         lista = self._parse_orgaos(orgaos)
+        precos = self._validar_precos(precos)
+        referencia = self._validar_referencia(referencia)
         chave = (
             "evolucao-orgao",
             conjunto_id,
@@ -1447,11 +1751,13 @@ class AnalyticsService:
             de,
             ate,
             tuple(lista),
+            precos,
+            referencia,
         )
         return self._cache.get_or_set(
             chave,
             lambda: self._calcular_evolucao_orgao(
-                de, ate, conjunto_id, conjunto_versao, metrica, lista
+                de, ate, conjunto_id, conjunto_versao, metrica, lista, precos, referencia
             ),
         )
 
@@ -1482,6 +1788,8 @@ class AnalyticsService:
         conjunto_versao: int,
         metrica: str,
         orgaos: list[str],
+        precos: str = "nominal",
+        referencia: str | None = None,
     ) -> EvolucaoOrgaoResponse:
         expressao, monetaria = METRICAS_EVOLUCAO[metrica]
         # Agrega por competência e prefixo (≤ 226 grupos): a soma por órgão é
@@ -1547,6 +1855,21 @@ class AnalyticsService:
         competencias = sorted(
             {ponto.competencia for serie in series for ponto in serie.pontos}
         )
+        correcao, avisos_correcao = self._correcao_info(
+            precos, referencia, competencias, monetaria=monetaria, referencia_padrao=ate
+        )
+        if correcao.tipo == "real":
+            series = [
+                EvolucaoOrgaoSerie(
+                    orgao_id=serie.orgao_id,
+                    orgao=serie.orgao,
+                    area=serie.area,
+                    inferida=serie.inferida,
+                    pontos=self._corrigir_pontos(list(serie.pontos), correcao),
+                )
+                for serie in series
+            ]
+        avisos = avisos_correcao + avisos
         envelope = self._envelope(
             competencias,
             (conjunto_id, conjunto_versao),
@@ -1557,6 +1880,8 @@ class AnalyticsService:
                 "conjunto_versao": conjunto_versao,
                 "metrica": metrica,
                 "orgaos": orgaos,
+                "precos": correcao.tipo,
+                "referencia": correcao.referencia,
                 "mapeamento": _mapeamento_info(),
             },
             [
@@ -1573,10 +1898,16 @@ class AnalyticsService:
                     "o mapeamento é por prefixo de SIGLA_UA e inclui classificação "
                     "inferida ('E'/'S') quando a área correspondente é usada (D053)."
                 ),
+                (
+                    "a correção pelo IPCA é opcional; quando ativa, o bloco correcao "
+                    "informa série, referência, fonte e data de obtenção."
+                ),
                 "valor elevado não é irregularidade (AGENTS.md §4).",
             ],
         )
-        return EvolucaoOrgaoResponse(series=series, envelope=envelope, avisos=avisos)
+        return EvolucaoOrgaoResponse(
+            series=series, correcao=correcao, envelope=envelope, avisos=avisos
+        )
 
     # ------------------------------------------------- 8) supersalários (agregada)
     @_resiliente
@@ -2239,6 +2570,460 @@ class AnalyticsService:
             total_outliers=total_outliers,
             retornados=len(itens),
             itens=itens,
+            envelope=envelope,
+            avisos=avisos,
+        )
+
+    # ---------------------------------- 10b) comparação contextual (§13)
+    @_resiliente
+    def comparacao(
+        self,
+        matricula: str,
+        competencia: str | None,
+        conjunto: str | None,
+        grupo: str,
+        metrica: str,
+        k_minimo: int,
+    ) -> ComparacaoResponse:
+        """Compara um registro com um grupo de referência, com supressão por ``k``."""
+        if _RE_MATRICULA.match(matricula or "") is None:
+            raise ParametroInvalido(
+                "matrícula deve ser texto de 1 a 32 caracteres "
+                "(dígitos, letras, ponto, hífen ou sublinhado); zeros à esquerda são "
+                "preservados e não há conversão para inteiro.",
+                campo="matricula",
+            )
+        grupo = self._validar_grupo(grupo)
+        metrica = self._validar_metrica_comparacao(metrica)
+        if not 1 <= int(k_minimo) <= K_MINIMO_MAXIMO:
+            raise ParametroInvalido(
+                f"k_minimo deve estar entre 1 e {K_MINIMO_MAXIMO}.", campo="k_minimo"
+            )
+        conjunto_id, conjunto_versao = self._resolver_conjunto(conjunto)
+        competencia = self._validar_competencia(competencia) if competencia else None
+        chave = (
+            "comparacao",
+            matricula,
+            competencia,
+            conjunto_id,
+            conjunto_versao,
+            grupo,
+            metrica,
+            int(k_minimo),
+        )
+        return self._cache.get_or_set(
+            chave,
+            lambda: self._calcular_comparacao(
+                matricula,
+                competencia,
+                conjunto_id,
+                conjunto_versao,
+                grupo,
+                metrica,
+                int(k_minimo),
+            ),
+        )
+
+    def _calcular_comparacao(
+        self,
+        matricula: str,
+        competencia: str | None,
+        conjunto_id: str,
+        conjunto_versao: int,
+        grupo: str,
+        metrica: str,
+        k_minimo: int,
+    ) -> ComparacaoResponse:
+        coluna = METRICAS_COMPARACAO[metrica]
+        filtro_competencia = " AND competencia = ?" if competencia else ""
+        parametros: list[Any] = [conjunto_id, conjunto_versao, matricula]
+        if competencia:
+            parametros.append(competencia)
+        linhas = self.session.query(
+            f"""
+            SELECT competencia,
+                   max({coluna}) AS valor,
+                   count(*) AS registros,
+                   count(DISTINCT sigla_ua) AS vinculos
+              FROM v_folha_conjunto
+             WHERE conjunto_id = ? AND conjunto_versao = ? AND matricula = ?
+                   {filtro_competencia}
+             GROUP BY competencia
+             ORDER BY competencia DESC
+             LIMIT 1
+            """,
+            parametros,
+        )
+        if not linhas:
+            raise RecursoNaoEncontrado(
+                "matrícula sem registro no conjunto e na competência solicitados.",
+                campo="matricula",
+            )
+        competencia_alvo, valor_alvo, registros_alvo, vinculos_alvo = linhas[0]
+        competencia_alvo = _competencia_str(competencia_alvo)
+        # Unidade de referência determinística: menor SIGLA_UA entre os registros
+        # de valor máximo (empates não dependem da ordem de varredura do DuckDB).
+        unidade = self.session.query(
+            f"""
+            SELECT min(sigla_ua)
+              FROM v_folha_conjunto
+             WHERE conjunto_id = ? AND conjunto_versao = ? AND matricula = ?
+               AND competencia = ? AND {coluna} = ?
+            """,
+            [conjunto_id, conjunto_versao, matricula, competencia_alvo, valor_alvo],
+        )[0][0]
+        mapeado = mapear(str(unidade))
+        orgao_id = mapeado.orgao.id if mapeado.mapeado else "NAO-MAPEADO"
+        area = mapeado.area
+
+        if grupo == "orgao":
+            condicao = f" AND {_orgao_case_sql()} = ?"
+            parametros_grupo: list[Any] = [orgao_id]
+            meta = _meta_orgao(orgao_id)
+            rotulo = meta.nome if meta is not None else orgao_id
+            grupo_id = orgao_id
+        elif grupo == "area":
+            condicao = _condicao_area(area)
+            parametros_grupo = []
+            rotulo = area
+            grupo_id = area
+        else:
+            condicao = ""
+            parametros_grupo = []
+            rotulo = f"Conjunto {conjunto_id} inteiro"
+            grupo_id = "geral"
+
+        estatisticas = self.session.query(
+            f"""
+            SELECT count(*) AS n_registros,
+                   count(DISTINCT matricula) AS n_matriculas,
+                   sum({coluna}) AS soma,
+                   avg({coluna}) AS media,
+                   quantile_cont({coluna}, 0.5) AS mediana,
+                   quantile_cont({coluna}, 0.25) AS p25,
+                   quantile_cont({coluna}, 0.75) AS p75,
+                   quantile_cont({coluna}, 0.90) AS p90,
+                   quantile_cont({coluna}, 0.95) AS p95,
+                   min({coluna}) AS minimo,
+                   max({coluna}) AS maximo,
+                   count(*) FILTER (WHERE {coluna} <= ?) AS abaixo_ou_igual
+              FROM v_folha_conjunto
+             WHERE conjunto_id = ? AND conjunto_versao = ? AND competencia = ?
+                   {condicao}
+            """,
+            [valor_alvo, conjunto_id, conjunto_versao, competencia_alvo, *parametros_grupo],
+        )[0]
+        (
+            n_registros,
+            n_matriculas,
+            soma,
+            media,
+            mediana,
+            p25,
+            p75,
+            p90,
+            p95,
+            minimo,
+            maximo,
+            abaixo_ou_igual,
+        ) = estatisticas
+        n_registros = int(n_registros or 0)
+        n_matriculas = int(n_matriculas or 0)
+        # O grupo precisa de registros E matrículas distintas: com uma única
+        # matrícula, mínimo/máximo/percentis seriam os valores de uma pessoa.
+        suficiente = n_registros >= k_minimo and n_matriculas >= k_minimo
+        avisos: list[str] = []
+        if grupo == "area":
+            avisos.extend(self._avisos_area(area))
+        elif mapeado.orgao.inferida:
+            avisos.append("area_inclui_classificacao_inferida")
+        if int(vinculos_alvo or 0) > 1:
+            avisos.append(f"multiplos_vinculos:{int(vinculos_alvo)}")
+        if not suficiente:
+            avisos.append("grupo_suprimido_por_k")
+            if n_matriculas < k_minimo:
+                avisos.append("grupo_com_poucas_matriculas")
+        posicao: int | None = None
+        percentil: float | None = None
+        diferencas: ComparacaoDiferencas | None = None
+
+        if suficiente:
+            posicao = int(abaixo_ou_igual or 0)
+            percentil = round(100 * posicao / n_registros, 2) if n_registros else None
+            if mediana is not None:
+                mediana_decimal = Decimal(str(mediana))
+                absoluta = Decimal(str(valor_alvo)) - mediana_decimal
+                # Percentual em relação a mediana negativa é enganoso; o valor
+                # absoluto continua disponível e o percentual fica nulo.
+                percentual = (
+                    round(float(absoluta / mediana_decimal) * 100, 2)
+                    if mediana_decimal > 0
+                    else None
+                )
+                if mediana_decimal <= 0:
+                    avisos.append("percentual_indisponivel_mediana_nao_positiva")
+                diferencas = ComparacaoDiferencas(
+                    absoluta=_money(absoluta),
+                    percentual=percentual,
+                )
+
+        grupo_model = ComparacaoGrupo(
+            tipo=grupo,  # type: ignore[arg-type]
+            id=grupo_id,
+            rotulo=rotulo,
+            n_registros=n_registros,
+            n_matriculas=n_matriculas,
+            soma=_money(soma) if suficiente else None,
+            media=_money(media) if suficiente else None,
+            mediana=_money(mediana) if suficiente else None,
+            p25=_money(p25) if suficiente else None,
+            p75=_money(p75) if suficiente else None,
+            p90=_money(p90) if suficiente else None,
+            p95=_money(p95) if suficiente else None,
+            minimo=_money(minimo) if suficiente else None,
+            maximo=_money(maximo) if suficiente else None,
+        )
+        alvo = ComparacaoAlvo(
+            valor=_money(valor_alvo) or "0",
+            posicao=posicao,
+            total=n_registros,
+            percentil=percentil,
+            registros=int(registros_alvo or 0),
+        )
+
+        envelope = self._envelope(
+            [competencia_alvo],
+            (conjunto_id, conjunto_versao),
+            {
+                "matricula": matricula,
+                "competencia": competencia_alvo,
+                "conjunto": conjunto_id,
+                "conjunto_versao": conjunto_versao,
+                "grupo": grupo,
+                "grupo_id": grupo_id,
+                "metrica": metrica,
+                "k_minimo": k_minimo,
+                **self._filtros_mapeamento(area if grupo == "area" else None),
+            },
+            [
+                (
+                    "PORTA DETALHADA (D023): devolve o valor do alvo e agregados do "
+                    "grupo; uso apenas local."
+                ),
+                (
+                    "a unidade é o registro de pagamento; vínculos e multiplicidade de "
+                    "chave não são consolidados (D025/D027)."
+                ),
+                (
+                    "o alvo é o maior registro da matrícula na competência; a posição "
+                    "compara esse registro com os demais registros do grupo."
+                ),
+                (
+                    "a fonte não traz cargo, função ou situação funcional; o grupo de "
+                    "referência não controla esses atributos."
+                ),
+                (
+                    f"grupos com menos de {k_minimo} registros e de {k_minimo} "
+                    "matrículas distintas têm estatísticas suprimidas para não sugerir "
+                    "conclusões sobre amostras minúsculas."
+                ),
+                "diferença absoluta e percentual são calculadas em relação à mediana do grupo.",
+                "matrícula igual não prova mesma pessoa; valor elevado não é irregularidade.",
+            ],
+        )
+        return ComparacaoResponse(
+            matricula=matricula,
+            competencia=competencia_alvo,
+            metrica=metrica,  # type: ignore[arg-type]
+            alvo=alvo,
+            grupo=grupo_model,
+            diferencas=diferencas,
+            suficiente=suficiente,
+            k_minimo=k_minimo,
+            motivo_insuficiencia=None if suficiente else "grupo_menor_que_k",
+            envelope=envelope,
+            avisos=avisos,
+        )
+
+    # ---------------------------------- 10c) linha do tempo observacional (§9.11)
+    @_resiliente
+    def timeline(
+        self,
+        matricula: str,
+        conjunto: str | None,
+        limite_competencias: int,
+        limiar_variacao: Decimal | float | None,
+    ) -> TimelineResponse:
+        """Eventos observados de uma matrícula, sem inferir vínculo funcional."""
+        if _RE_MATRICULA.match(matricula or "") is None:
+            raise ParametroInvalido(
+                "matrícula deve ser texto de 1 a 32 caracteres "
+                "(dígitos, letras, ponto, hífen ou sublinhado); zeros à esquerda são "
+                "preservados.",
+                campo="matricula",
+            )
+        if not 1 <= int(limite_competencias) <= 70:
+            raise ParametroInvalido(
+                "limite_competencias deve estar entre 1 e 70.",
+                campo="limite_competencias",
+            )
+        limiar = self._validar_limiar_variacao(limiar_variacao)
+        conjunto_id, conjunto_versao = self._resolver_conjunto(conjunto)
+        chave = (
+            "timeline",
+            matricula,
+            conjunto_id,
+            conjunto_versao,
+            int(limite_competencias),
+            str(limiar),
+        )
+        return self._cache.get_or_set(
+            chave,
+            lambda: self._calcular_timeline(
+                matricula,
+                conjunto_id,
+                conjunto_versao,
+                int(limite_competencias),
+                limiar,
+            ),
+        )
+
+    def _calcular_timeline(
+        self,
+        matricula: str,
+        conjunto_id: str,
+        conjunto_versao: int,
+        limite_competencias: int,
+        limiar: Decimal,
+    ) -> TimelineResponse:
+        linhas = self.session.query(
+            """
+            WITH alvo AS MATERIALIZED (
+                SELECT competencia, sigla_ua, tipo_folha, valor_bruto, valor_liquido
+                  FROM v_folha_conjunto
+                 WHERE conjunto_id = ? AND conjunto_versao = ? AND matricula = ?
+            ),
+            competencias_alvo AS MATERIALIZED (
+                SELECT DISTINCT competencia FROM alvo ORDER BY competencia DESC LIMIT ?
+            ),
+            base AS MATERIALIZED (
+                SELECT a.* FROM alvo AS a
+                  JOIN competencias_alvo AS c ON a.competencia = c.competencia
+            )
+            SELECT competencia,
+                   sum(valor_bruto) AS valor_bruto,
+                   sum(valor_liquido) AS valor_liquido,
+                   count(*) AS registros,
+                   list(DISTINCT sigla_ua) AS unidades,
+                   list(DISTINCT tipo_folha) AS tipos_folha
+              FROM base
+             GROUP BY competencia
+             ORDER BY competencia
+            """,
+            [conjunto_id, conjunto_versao, matricula, limite_competencias],
+        )
+        if not linhas:
+            raise RecursoNaoEncontrado(
+                "matrícula não encontrada no conjunto e na janela solicitada.",
+                campo="matricula",
+            )
+        total_competencias = int(
+            self.session.query(
+                "SELECT count(DISTINCT competencia) FROM v_folha_conjunto "
+                "WHERE conjunto_id = ? AND conjunto_versao = ? AND matricula = ?",
+                [conjunto_id, conjunto_versao, matricula],
+            )[0][0]
+            or 0
+        )
+        series = [
+            SerieCompetencia(
+                competencia=_competencia_str(competencia),
+                valor_bruto=Decimal(str(valor_bruto or 0)),
+                valor_liquido=Decimal(str(valor_liquido or 0)),
+                registros=int(registros or 0),
+                unidades=tuple(sorted(str(item) for item in (unidades or []))),
+                tipos_folha=tuple(sorted(str(item) for item in (tipos_folha or []))),
+            )
+            for competencia, valor_bruto, valor_liquido, registros, unidades, tipos_folha in linhas
+        ]
+        eventos_brutos, resumo_bruto = construir_eventos(series, limiar)
+        janela_bruta = resumo_janela(series)
+        eventos = [
+            TimelineEvento(
+                tipo=evento.tipo,  # type: ignore[arg-type]
+                competencia=evento.competencia,
+                valor_bruto=_money(evento.valor_bruto),
+                valor_liquido=_money(evento.valor_liquido),
+                registros=evento.registros,
+                variacao_pct=evento.variacao_pct,
+                ausentes=list(evento.ausentes),
+                unidades=list(evento.unidades),
+                tipos_folha=list(evento.tipos_folha),
+                unidades_anteriores=list(evento.unidades_anteriores),
+                unidades_atuais=list(evento.unidades_atuais),
+                tipos_folha_anteriores=list(evento.tipos_folha_anteriores),
+                tipos_folha_atuais=list(evento.tipos_folha_atuais),
+            )
+            for evento in eventos_brutos
+        ]
+        janela = TimelineJanela(
+            primeira=str(janela_bruta["primeira"]),
+            ultima=str(janela_bruta["ultima"]),
+            competencias_observadas=int(janela_bruta["competencias_observadas"]),
+            meses_no_intervalo=int(janela_bruta["meses_no_intervalo"]),
+            meses_ausentes=int(janela_bruta["meses_ausentes"]),
+            limite_competencias=limite_competencias,
+        )
+        resumo = TimelineResumo(
+            mudancas_unidade=resumo_bruto.mudancas_unidade,
+            mudancas_tipo_folha=resumo_bruto.mudancas_tipo_folha,
+            lacunas=resumo_bruto.lacunas,
+            variacoes_acima_limiar=resumo_bruto.variacoes_acima_limiar,
+            competencias_com_multiplos_vinculos=(
+                resumo_bruto.competencias_com_multiplos_vinculos
+            ),
+        )
+        avisos = ["ausencia_de_registro_nao_confirma_desligamento"]
+        if total_competencias > len(series):
+            avisos.append(f"historico_limitado:{limite_competencias}")
+        envelope = self._envelope(
+            [item.competencia for item in series],
+            (conjunto_id, conjunto_versao),
+            {
+                "matricula": matricula,
+                "conjunto": conjunto_id,
+                "conjunto_versao": conjunto_versao,
+                "limite_competencias": limite_competencias,
+                "limiar_variacao": str(limiar),
+            },
+            [
+                (
+                    "A linha do tempo é observacional: a fonte não traz admissão, "
+                    "exoneração ou situação funcional."
+                ),
+                (
+                    "ausência de registro em uma competência não confirma desligamento; "
+                    "lacunas são apenas meses sem observação."
+                ),
+                (
+                    "valores por competência são a soma dos registros da matrícula, "
+                    "incluindo múltiplos vínculos; nada é consolidado entre matrículas."
+                ),
+                (
+                    "variações comparam a observação anterior mesmo quando há lacuna; "
+                    "a lacuna é reportada como evento separado."
+                ),
+                (
+                    "mudanças de unidade e de tipo de folha comparam os conjuntos "
+                    "observados, não uma designação funcional."
+                ),
+            ],
+        )
+        return TimelineResponse(
+            matricula=matricula,
+            janela=janela,
+            resumo=resumo,
+            eventos=eventos,
             envelope=envelope,
             avisos=avisos,
         )

@@ -48,7 +48,13 @@ function problemMessage(body, status) {
   return `HTTP ${status}`;
 }
 
-async function request(path, { params = null, timeout = DEFAULT_TIMEOUT, signal = null } = {}) {
+async function request(path, {
+  params = null,
+  timeout = DEFAULT_TIMEOUT,
+  signal = null,
+  method = 'GET',
+  body = null,
+} = {}) {
   const controller = new AbortController();
   const abortExternal = () => controller.abort('cancelado');
   if (signal) {
@@ -62,27 +68,35 @@ async function request(path, { params = null, timeout = DEFAULT_TIMEOUT, signal 
   }, timeout);
 
   const url = buildUrl(path, params);
+  const headers = { Accept: 'application/json' };
+  const init = {
+    method,
+    headers,
+    signal: controller.signal,
+    cache: 'no-store',
+    credentials: 'omit',
+  };
+  // O corpo enviado nunca é registrado em console nem anexado a mensagens de erro.
+  if (body !== null && body !== undefined) {
+    headers['Content-Type'] = 'application/json';
+    init.body = JSON.stringify(body);
+  }
+
   try {
-    const response = await fetch(url, {
-      method: 'GET',
-      headers: { Accept: 'application/json' },
-      signal: controller.signal,
-      cache: 'no-store',
-      credentials: 'omit',
-    });
+    const response = await fetch(url, init);
 
     const contentType = response.headers.get('content-type') ?? '';
-    let body = null;
+    let payload = null;
     if (contentType.includes('json')) {
       try {
-        body = await response.json();
+        payload = await response.json();
       } catch {
-        body = null;
+        payload = null;
       }
     }
 
     if (!response.ok) {
-      const detail = problemMessage(body, response.status);
+      const detail = problemMessage(payload, response.status);
       const message = response.status === 404
         ? `Recurso não encontrado nesta API local (${detail}).`
         : `A API local respondeu ${response.status}: ${detail}`;
@@ -94,14 +108,14 @@ async function request(path, { params = null, timeout = DEFAULT_TIMEOUT, signal 
       });
     }
 
-    if (body === null) {
+    if (payload === null) {
       throw new ApiError('A API local devolveu uma resposta que não é JSON válido.', {
         status: response.status,
         path,
         kind: 'parse',
       });
     }
-    return body;
+    return payload;
   } catch (error) {
     if (error instanceof ApiError) throw error;
     if (error?.name === 'AbortError') {
@@ -133,8 +147,8 @@ export const api = {
   // Contratos analíticos (podem ainda não estar publicados pelo backend).
   getAnalyticsResumo: ({ competencia, conjunto, area }) =>
     request('/analytics/resumo', { params: { competencia, conjunto, area } }),
-  getAnalyticsSerie: ({ conjunto, metrica, de, ate, area }) =>
-    request('/analytics/serie', { params: { conjunto, metrica, de, ate, area } }),
+  getAnalyticsSerie: ({ conjunto, metrica, de, ate, area, precos, referencia }) =>
+    request('/analytics/serie', { params: { conjunto, metrica, de, ate, area, precos, referencia } }),
   getAnalyticsDistribuicao: ({ competencia, conjunto, faixas }) =>
     request('/analytics/distribuicao', { params: { competencia, conjunto, faixas } }),
   getAnalyticsRanking: ({ competencia, conjunto, limite, ordem, area }) =>
@@ -143,14 +157,14 @@ export const api = {
     request('/analytics/concentracao', { params: { competencia, conjunto } }),
   getAnalyticsComposicao: ({ competencia }) =>
     request('/analytics/composicao', { params: { competencia } }),
-  getAnalyticsEvolucaoTipo: ({ de, ate, tipos, metrica }) =>
-    request('/analytics/evolucao-tipo', { params: { de, ate, tipos, metrica } }),
+  getAnalyticsEvolucaoTipo: ({ de, ate, tipos, metrica, precos, referencia }) =>
+    request('/analytics/evolucao-tipo', { params: { de, ate, tipos, metrica, precos, referencia } }),
 
   // Recorte por órgão/área (mapeamento_ua@1, D053).
   getAnalyticsOrgaos: ({ competencia, conjunto }) =>
     request('/analytics/orgaos', { params: { competencia, conjunto } }),
-  getAnalyticsEvolucaoOrgao: ({ de, ate, conjunto, metrica, orgaos }) =>
-    request('/analytics/evolucao-orgao', { params: { de, ate, conjunto, metrica, orgaos } }),
+  getAnalyticsEvolucaoOrgao: ({ de, ate, conjunto, metrica, orgaos, precos, referencia }) =>
+    request('/analytics/evolucao-orgao', { params: { de, ate, conjunto, metrica, orgaos, precos, referencia } }),
 
   // Fase 6 — supersalários, anomalias, teto e perfil (D023/D046).
   getAnalyticsSupersalarios: ({ competencia, conjunto, faixas, area }) =>
@@ -165,6 +179,19 @@ export const api = {
     request('/analytics/teto', { params: { competencia, conjunto } }),
   getAnalyticsPerfil: ({ matricula, conjunto, limite_competencias }) =>
     request('/analytics/perfil', { params: { matricula, conjunto, limite_competencias } }),
+
+  // Fase 6 / Bloco A — comparação contextual, linha do tempo e faixas configuráveis.
+  getAnalyticsComparacao: ({ matricula, competencia, conjunto, grupo, metrica, k_minimo }) =>
+    request('/analytics/comparacao', {
+      params: { matricula, competencia, conjunto, grupo, metrica, k_minimo },
+    }),
+  getAnalyticsTimeline: ({ matricula, conjunto, limite_competencias, limiar_variacao }) =>
+    request('/analytics/timeline', {
+      params: { matricula, conjunto, limite_competencias, limiar_variacao },
+    }),
+  getConfigFaixas: () => request('/configuracoes/faixas'),
+  putConfigFaixas: ({ faixas }) =>
+    request('/configuracoes/faixas', { method: 'PUT', body: { faixas } }),
 };
 
 export const API_TIMEOUT = DEFAULT_TIMEOUT;

@@ -599,13 +599,13 @@ desprezível.
 | `source_origin` | VARCHAR | `catalogo` \| `fora_janela` \| `manual` |
 | `manifest_path` | VARCHAR | caminho do manifest |
 
-> **Nota de implementação (2026-11-26, D050).** O ponteiro publicado ganhou a
+> **Nota de implementação (2026-11-26, D050/D058/D062).** O ponteiro publicado ganhou a
 > coluna aditiva `build_fingerprint` (VARCHAR), usada para decidir idempotência
 > sem abrir o Parquet. O fato ganhou `multiplos_registros` (BOOLEAN), derivado de
 > `registros_na_chave`. `LAYOUT_VERSION` permanece 1. As views previstas nesta
-> seção foram implementadas em `etl/views.py` (D051); `v_tipo_folha_catalogo`,
-> `v_unidade`, `v_vinculo_competencia` e `v_matricula_competencia` ainda não
-> existem.
+> seção foram implementadas em `etl/views.py` (D051/D058); `v_tipo_folha_catalogo`
+> ainda não existe. O SQLite operacional ganhou a tabela `configuracoes`
+> (chave, valor JSON, versão, timestamps) para parâmetros versionados (D062).
 
 70 linhas. Escrito de forma atômica na publicação. É o **ponteiro de versão** (§D014) e a
 ponte entre SQLite e as views.
@@ -614,11 +614,15 @@ ponte entre SQLite e as views.
 
 | Nome | Grão | Fonte |
 | --- | --- | --- |
-| `v_tipo_folha_catalogo` | `(competencia, tipo_folha)` | `GROUP BY` no fato |
-| `v_unidade` | `(competencia, sigla_ua)` | `GROUP BY` + join com mapeamento |
-| `v_vinculo_competencia` | `(competencia, vinculo_id)` | `GROUP BY (matricula, sigla_ua)` |
-| `v_matricula_competencia` | `(competencia, matricula)` | `GROUP BY matricula` + flags |
+| `v_tipo_folha_catalogo` | `(competencia, tipo_folha)` | **pendente** (D058) |
+| `v_unidade` | `(competencia, conjunto_id, conjunto_versao, sigla_ua)` | `GROUP BY` em `v_folha_conjunto`; mapeamento aplicado no serviço (D058) |
+| `v_vinculo_competencia` | `(competencia, conjunto_id, conjunto_versao, matricula, sigla_ua)` | `GROUP BY (matricula, sigla_ua)` + flag de chave múltipla |
+| `v_matricula_competencia` | `(competencia, conjunto_id, conjunto_versao, matricula)` | `GROUP BY matricula` + `vinculos_distintos` e flags |
 | `v_competencia` | competência | `_meta` |
+
+As views de apoio **não** fazem join com `mapeamento_ua`: o mapeamento é aplicado no
+SQL do serviço analítico para evitar dependência circular `etl → analytics` (D058).
+Nenhuma delas materializa dados.
 
 Dimensões de domínio pequeno ou derivável não são materializadas: evita arquivo
 desatualizado e reduz a superfície de rebuild.
@@ -639,6 +643,14 @@ desatualizado e reduz a superfície de rebuild.
 | `v_ipca` | mês | série versionada |
 | `v_pagamento_real` | registro | valor nominal + fator IPCA para um mês de referência |
 | `v_qualidade_competencia` | competência | resumo vindo dos relatórios |
+
+> **Nota de implementação (2026-11-26, D051/D058/D061).** Já existem:
+> `fact_pagamento`, `v_pagamento`, `v_chave_registro`, `v_desvio_liquido`,
+> `v_folha_conjunto` (equivalente operacional de `v_pagamento_conjunto`),
+> `v_unidade`, `v_vinculo_competencia` e `v_matricula_competencia`. A correção
+> pelo IPCA é aplicada no serviço (`_corrigir_pontos`), não por `v_ipca`/
+> `v_pagamento_real`; essas views e `v_conjunto_tipo`, `v_pagamento_consolidado`,
+> `v_duplicidade_grupo` e `v_qualidade_competencia` permanecem planejadas.
 
 Exemplo de consulta (sem resultado real):
 
@@ -883,6 +895,14 @@ data/metadata/ipca/<serie_id>/v001/meta.json
 
 `meta.json`: `serie_id`, `versao`, `fonte` (órgão), `tabela`/`variavel`/`unidade` quando
 aplicável, `url`, `obtido_em`, `hash_sha256`, `status`, `observacoes` (revisões da série).
+
+> **Nota de implementação (2026-11-26, D061).** A primeira entrega grava um único
+> `data/metadata/ipca/serie.json` com `id`, `fonte`, `url`, `obtido_em`, `sha256`,
+> `periodo` e o dicionário `serie` (`AAAAMM -> índice`). O diretório versionado
+> `ipca/<serie_id>/v001/{serie.csv,meta.json}` permanece como evolução planejada;
+> o `sha256` do conteúdo cumpre o papel de identidade da versão enquanto não houver
+> histórico de revisões da série. A correção é derivada em consulta e nunca
+> armazenada no fato.
 
 Regra de proveniência: a origem exata (IBGE/SIDRA, tabela e variável) é registrada **no
 momento da coleta**, não presumida aqui. Nenhum endpoint ou número de tabela é fixado neste

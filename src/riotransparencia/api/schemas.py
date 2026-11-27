@@ -10,9 +10,9 @@ cada modelo. Nomes de colunas aparecem como rótulos de schema (por exemplo,
 
 from __future__ import annotations
 
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 Origem = Literal["catalogo", "backfill", "desconhecida"]
 
@@ -270,6 +270,24 @@ class Envelope(_Modelo):
     limitacoes: list[str] = Field(default_factory=list)
 
 
+class CorrecaoInfo(_Modelo):
+    """Correção monetária aplicada à resposta (nominal por padrão).
+
+    ``tipo="real"`` só aparece quando a série oficial do IPCA foi encontrada
+    para todas as competências monetárias do recorte. A ausência da série não
+    impede a resposta: o resultado volta nominal com ``observacao`` explicando
+    o motivo e um aviso na lista ``avisos``.
+    """
+
+    tipo: Literal["nominal", "real"]
+    serie: str | None = None
+    referencia: str | None = None
+    fonte: str | None = None
+    obtido_em: str | None = None
+    sha256: str | None = None
+    observacao: str | None = None
+
+
 class ResumoResponse(_Modelo):
     """``GET /api/analytics/resumo`` — agregados de uma competência."""
 
@@ -304,6 +322,7 @@ class SerieResponse(_Modelo):
 
     metrica: str
     pontos: list[SeriePonto]
+    correcao: CorrecaoInfo
     envelope: Envelope
     avisos: list[str] = Field(default_factory=list)
 
@@ -423,6 +442,7 @@ class EvolucaoTipoResponse(_Modelo):
     """``GET /api/analytics/evolucao-tipo`` — comparação entre tipos."""
 
     series: list[EvolucaoTipoSerie]
+    correcao: CorrecaoInfo
     envelope: Envelope
     avisos: list[str] = Field(default_factory=list)
 
@@ -506,6 +526,7 @@ class EvolucaoOrgaoResponse(_Modelo):
     """``GET /api/analytics/evolucao-orgao`` — séries paralelas de até 5 órgãos."""
 
     series: list[EvolucaoOrgaoSerie]
+    correcao: CorrecaoInfo
     envelope: Envelope
     avisos: list[str] = Field(default_factory=list)
 
@@ -765,3 +786,154 @@ class PerfilResponse(_Modelo):
     posicao: PerfilPosicao
     envelope: Envelope
     avisos: list[str] = Field(default_factory=list)
+
+
+# ===========================================================================
+# Fase 6 (2ª entrega) — comparação contextual, linha do tempo e IPCA
+# ===========================================================================
+# A comparação devolve apenas agregados do grupo de referência; nunca nomes ou
+# matrículas de terceiros. Grupos menores que ``k`` têm as estatísticas
+# suprimidas para não sugerir conclusões sobre amostras minúsculas.
+
+
+class ComparacaoAlvo(_Modelo):
+    """Registro de referência da matrícula na competência comparada."""
+
+    valor: str = Field(description="Maior registro da matrícula na métrica escolhida.")
+    posicao: int | None = Field(
+        default=None, description="Posição entre registros do grupo; null se suprimida."
+    )
+    total: int = Field(description="Registros do grupo na competência.")
+    percentil: float | None = Field(
+        default=None,
+        description="Percentual (0-100) de registros do grupo com valor <= alvo.",
+    )
+    registros: int = Field(description="Registros da matrícula na competência.")
+    agregacao: Literal["maior_registro_da_matricula"] = "maior_registro_da_matricula"
+
+
+class ComparacaoGrupo(_Modelo):
+    """Agregados do grupo de referência (nunca linhas individuais)."""
+
+    tipo: Literal["orgao", "area", "geral"]
+    id: str
+    rotulo: str
+    unidade: Literal["registro_pagamento"] = "registro_pagamento"
+    n_registros: int
+    n_matriculas: int
+    soma: str | None = None
+    media: str | None = None
+    mediana: str | None = None
+    p25: str | None = None
+    p75: str | None = None
+    p90: str | None = None
+    p95: str | None = None
+    minimo: str | None = None
+    maximo: str | None = None
+
+
+class ComparacaoDiferencas(_Modelo):
+    """Diferença do alvo em relação à mediana do grupo."""
+
+    absoluta: str | None = None
+    percentual: float | None = None
+
+
+class ComparacaoResponse(_Modelo):
+    """``GET /api/analytics/comparacao`` — contexto de um registro."""
+
+    matricula: str
+    competencia: str
+    metrica: Literal["bruto", "liquido"]
+    alvo: ComparacaoAlvo
+    grupo: ComparacaoGrupo
+    referencia: Literal["mediana"] = "mediana"
+    diferencas: ComparacaoDiferencas | None = None
+    suficiente: bool
+    k_minimo: int
+    motivo_insuficiencia: Literal["grupo_menor_que_k"] | None = None
+    envelope: Envelope
+    avisos: list[str] = Field(default_factory=list)
+
+
+class TimelineJanela(_Modelo):
+    """Janela observada da matrícula (sem inferir admissão/desligamento)."""
+
+    primeira: str
+    ultima: str
+    competencias_observadas: int
+    meses_no_intervalo: int
+    meses_ausentes: int
+    limite_competencias: int
+
+
+class TimelineResumo(_Modelo):
+    """Contagens de eventos observados; não são conclusões funcionais."""
+
+    mudancas_unidade: int
+    mudancas_tipo_folha: int
+    lacunas: int
+    variacoes_acima_limiar: int
+    competencias_com_multiplos_vinculos: int
+
+
+class TimelineEvento(_Modelo):
+    """Evento observacional da linha do tempo."""
+
+    tipo: Literal[
+        "primeira_observacao",
+        "ultima_observacao",
+        "mudanca_unidade",
+        "mudanca_tipo_folha",
+        "lacuna",
+        "variacao_remuneratoria",
+        "multiplos_vinculos",
+    ]
+    competencia: str
+    valor_bruto: str | None = None
+    valor_liquido: str | None = None
+    registros: int = 0
+    variacao_pct: float | None = None
+    ausentes: list[str] = Field(default_factory=list)
+    unidades: list[str] = Field(default_factory=list)
+    tipos_folha: list[str] = Field(default_factory=list)
+    unidades_anteriores: list[str] = Field(default_factory=list)
+    unidades_atuais: list[str] = Field(default_factory=list)
+    tipos_folha_anteriores: list[str] = Field(default_factory=list)
+    tipos_folha_atuais: list[str] = Field(default_factory=list)
+
+
+class TimelineResponse(_Modelo):
+    """``GET /api/analytics/timeline`` — eventos observados de uma matrícula."""
+
+    matricula: str
+    janela: TimelineJanela
+    resumo: TimelineResumo
+    eventos: list[TimelineEvento]
+    envelope: Envelope
+    avisos: list[str] = Field(default_factory=list)
+
+
+# ===========================================================================
+# Configurações operacionais versionadas (início da spec §17)
+# ===========================================================================
+
+
+class ConfigFaixasResponse(_Modelo):
+    """Faixas analíticas configuradas, com origem e versão."""
+
+    chave: Literal["faixas_remuneracao"] = "faixas_remuneracao"
+    faixas: list[str]
+    versao: int
+    origem: Literal["padrao", "configurado"]
+    updated_at: str | None = None
+
+
+class ConfigFaixasRequest(_Modelo):
+    """Corpo do ``PUT /api/configuracoes/faixas`` (decimal como texto)."""
+
+    faixas: list[Annotated[str, StringConstraints(max_length=32)]] = Field(
+        min_length=1,
+        max_length=10,
+        description="Valores crescentes em reais, como texto decimal.",
+    )

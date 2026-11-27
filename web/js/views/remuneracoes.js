@@ -10,6 +10,8 @@ import {
 } from '../ui.js';
 import {
   competenciaLabel,
+  dateTime,
+  escapeAttr,
   escapeHtml,
   money,
   monthRangeOptions,
@@ -41,6 +43,32 @@ const METRICAS = [
   { id: 'mediana_bruta', label: 'Mediana bruta', moeda: true },
   { id: 'registros', label: 'Registros', moeda: false },
 ];
+
+/** Bloco de proveniência da correção monetária (objeto `correcao` da API). */
+function correcaoHtml(correcao, { solicitadoReal = false } = {}) {
+  const c = correcao && typeof correcao === 'object' ? correcao : null;
+  if (!c) return '';
+  const real = c.tipo === 'real';
+  const fallback = solicitadoReal && !real;
+  const referencia = c.referencia ? `${c.referencia} · ${competenciaLabel(c.referencia)}` : '—';
+  return `<div class="correcao-box${fallback ? ' correcao-box-warn' : ''}">
+    <div class="correcao-head">${icon('coins', 'icon icon-sm')} Correção monetária
+      <span class="badge badge-${real ? 'ok' : 'neutral'}">${real ? 'real' : 'nominal'}</span>
+    </div>
+    <dl class="correcao-list">
+      <div><dt>Preços</dt><dd>${real ? 'Corrigidos (IPCA)' : 'Nominais'}</dd></div>
+      <div><dt>Série</dt><dd class="mono">${escapeHtml(c.serie ?? '—')}</dd></div>
+      <div><dt>Mês de referência</dt><dd class="mono">${escapeHtml(referencia)}</dd></div>
+      <div><dt>Fonte</dt><dd>${escapeHtml(c.fonte ?? '—')}</dd></div>
+      ${c.sha256 ? `<div><dt>Hash da série</dt><dd class="mono" title="${escapeAttr(c.sha256)}">${escapeHtml(String(c.sha256).slice(0, 16))}…</dd></div>` : ''}
+      <div><dt>Obtida em</dt><dd>${escapeHtml(dateTime(c.obtido_em))}</dd></div>
+    </dl>
+    ${fallback ? `<div class="callout callout-warn" style="margin-top:10px">
+      ${icon('alert', 'icon icon-sm')}
+      <span><strong>Série do IPCA indisponível.</strong> O backend respondeu com valores nominais${c.observacao ? ` (aviso <span class="mono">${escapeHtml(c.observacao)}</span>)` : ''}. Nenhum índice foi estimado pela interface.</span>
+    </div>` : (c.observacao ? `<p class="analytics-note" style="margin-top:8px">${escapeHtml(c.observacao)}</p>` : '')}
+  </div>`;
+}
 
 export function render(ctx) {
   const { el, filters } = ctx;
@@ -99,7 +127,18 @@ export function render(ctx) {
           <label for="serie-ate">Até</label>
           <select id="serie-ate" data-ate></select>
         </div>
-        <p class="analytics-note" style="margin-left:auto;max-width:320px">Valores nominais. Correção pelo IPCA é opcional e será identificada no envelope quando disponível.</p>
+        <div class="field">
+          <label for="serie-precos">Preços</label>
+          <select id="serie-precos" data-precos>
+            <option value="nominal">Nominal</option>
+            <option value="real">Corrigido (IPCA)</option>
+          </select>
+        </div>
+        <div class="field" data-referencia-field>
+          <label for="serie-referencia">Mês de referência</label>
+          <select id="serie-referencia" data-referencia></select>
+        </div>
+        <p class="analytics-note" data-precos-note style="margin-left:auto;max-width:320px"></p>
       </div>
       <div data-region="serie"></div>
     </section>`;
@@ -108,6 +147,11 @@ export function render(ctx) {
   const deSelect = el.querySelector('[data-de]');
   const ateSelect = el.querySelector('[data-ate]');
   const metricSelect = el.querySelector('[data-metrica]');
+  const precosSelect = el.querySelector('[data-precos]');
+  const referenciaSelect = el.querySelector('[data-referencia]');
+  const referenciaField = el.querySelector('[data-referencia-field]');
+  const precosNote = el.querySelector('[data-precos-note]');
+  let referenciaTouched = false;
 
   const optionsHtml = [...competenciasDisponiveis]
     .reverse()
@@ -125,6 +169,29 @@ export function render(ctx) {
     ateSelect.innerHTML = optionsHtml;
     ateSelect.value = competencia;
   }
+  if (referenciaSelect) {
+    referenciaSelect.innerHTML = optionsHtml;
+    referenciaSelect.value = competencia;
+  }
+
+  const syncPrecosUi = () => {
+    const meta = METRICAS.find((item) => item.id === (metricSelect?.value ?? METRICAS[0].id)) ?? METRICAS[0];
+    if (precosSelect) {
+      if (!meta.moeda) precosSelect.value = 'nominal';
+      precosSelect.disabled = !meta.moeda;
+    }
+    const real = meta.moeda && precosSelect?.value === 'real';
+    if (referenciaSelect) referenciaSelect.disabled = !real;
+    if (referenciaField) referenciaField.hidden = !real;
+    if (precosNote) {
+      precosNote.textContent = !meta.moeda
+        ? 'A métrica Registros é uma contagem e não é corrigida: o IPCA se aplica apenas a valores monetários.'
+        : real
+          ? 'Correção pelo IPCA aplicada aos valores monetários. Registros e contagens não são corrigidos.'
+          : 'Valores nominais, sem correção monetária.';
+    }
+  };
+  syncPrecosUi();
 
   let disposeResumo = null;
   let disposeSerie = null;
@@ -187,6 +254,9 @@ export function render(ctx) {
     const de = deSelect?.value ?? shiftCompetencia(competencia, -12);
     const ate = ateSelect?.value ?? competencia;
     const metrica = metricSelect?.value ?? METRICAS[0].id;
+    const meta = METRICAS.find((item) => item.id === metrica) ?? METRICAS[0];
+    const precosEfetivo = meta.moeda && precosSelect?.value === 'real' ? 'real' : 'nominal';
+    const referencia = precosEfetivo === 'real' ? (referenciaSelect?.value || ate) : '';
     if (de > ate) {
       el.querySelector('[data-region="serie"]').innerHTML = `<div class="empty-state" style="padding:24px">
         <span class="state-icon">${icon('alert')}</span>
@@ -201,7 +271,7 @@ export function render(ctx) {
       delay: 1000,
       unavailableOn404: true,
       loadingText: 'Consultando série histórica…',
-      load: () => api.getAnalyticsSerie({ conjunto, metrica, de, ate, area }),
+      load: () => api.getAnalyticsSerie({ conjunto, metrica, de, ate, area, precos: precosEfetivo, referencia }),
       render: (region, data) => {
         const pontos = Array.isArray(data.pontos) ? data.pontos : [];
         if (!pontos.length) {
@@ -218,6 +288,7 @@ export function render(ctx) {
         region.innerHTML = `<div class="panel-body">
           <div class="chart" id="chart-serie" style="height:280px" role="img"
                aria-label="Série histórica de ${escapeHtml(label)}"></div>
+          ${correcaoHtml(data.correcao, { solicitadoReal: precosEfetivo === 'real' })}
           <div style="margin-top:12px">${provenanceDetails(data.envelope, data.avisos)}</div>
         </div>`;
         serieChart = mountChart(document.getElementById('chart-serie'), {
@@ -275,9 +346,25 @@ export function render(ctx) {
     });
   };
 
-  metricSelect?.addEventListener('change', mountSerie);
+  metricSelect?.addEventListener('change', () => {
+    syncPrecosUi();
+    mountSerie();
+  });
   deSelect?.addEventListener('change', mountSerie);
-  ateSelect?.addEventListener('change', mountSerie);
+  ateSelect?.addEventListener('change', () => {
+    if (!referenciaTouched && referenciaSelect && ateSelect?.value) {
+      referenciaSelect.value = ateSelect.value;
+    }
+    mountSerie();
+  });
+  precosSelect?.addEventListener('change', () => {
+    syncPrecosUi();
+    mountSerie();
+  });
+  referenciaSelect?.addEventListener('change', () => {
+    referenciaTouched = true;
+    mountSerie();
+  });
 
   mountResumo();
   mountSerie();

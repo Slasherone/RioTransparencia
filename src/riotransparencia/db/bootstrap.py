@@ -1,7 +1,8 @@
 """Bootstrap do banco operacional SQLite.
 
 Responsável apenas pela conexão e pelas tabelas-base. Módulos de domínio
-(ex.: ``ingest.registry``) criam suas próprias tabelas de forma idempotente.
+(ex.: ``ingest.registry``, ``api.services.configuracoes``) criam suas próprias
+tabelas de forma idempotente quando precisam.
 """
 
 from __future__ import annotations
@@ -9,9 +10,19 @@ from __future__ import annotations
 import sqlite3
 from datetime import UTC, datetime
 
-from riotransparencia.core.config import get_settings
+from riotransparencia.core.config import Settings, get_settings
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
+
+CONFIGURACOES_DDL = """
+    CREATE TABLE IF NOT EXISTS configuracoes (
+        chave      TEXT PRIMARY KEY,
+        valor      TEXT NOT NULL,
+        versao     INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+    )
+    """
 
 _BASE_DDL = [
     """
@@ -20,16 +31,18 @@ _BASE_DDL = [
         applied_at TEXT    NOT NULL
     )
     """,
+    CONFIGURACOES_DDL,
 ]
 
 
-def get_conn() -> sqlite3.Connection:
+def get_conn(settings: Settings | None = None) -> sqlite3.Connection:
     """Conexão nova com o banco operacional (linha como ``sqlite3.Row``).
 
     ``busy_timeout`` alto + WAL: coleta manual e tarefa agendada podem rodar ao
-    mesmo tempo (ou duas execuções manuais) sem ``database is locked``.
+    mesmo tempo (ou duas execuções manuais) sem ``database is locked``. O
+    ``settings`` permite isolar testes em diretório temporário.
     """
-    settings = get_settings()
+    settings = settings or get_settings()
     settings.ensure_dirs()
     conn = sqlite3.connect(settings.db_path, timeout=15)
     conn.row_factory = sqlite3.Row
@@ -40,14 +53,15 @@ def get_conn() -> sqlite3.Connection:
     return conn
 
 
-def bootstrap_database() -> None:
+def bootstrap_database(settings: Settings | None = None) -> None:
     """Cria tabelas-base e registra a versão do schema (idempotente)."""
-    conn = get_conn()
+    conn = get_conn(settings)
     try:
         for ddl in _BASE_DDL:
             conn.execute(ddl)
         row = conn.execute("SELECT MAX(version) AS v FROM schema_version").fetchone()
-        if row is None or row["v"] is None:
+        atual = 0 if row is None or row["v"] is None else int(row["v"])
+        if atual < SCHEMA_VERSION:
             conn.execute(
                 "INSERT INTO schema_version (version, applied_at) VALUES (?, ?)",
                 (SCHEMA_VERSION, datetime.now(UTC).isoformat()),

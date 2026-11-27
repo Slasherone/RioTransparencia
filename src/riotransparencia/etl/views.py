@@ -15,7 +15,22 @@ Views criadas:
   ``(competencia, matricula, sigla_ua, tipo_folha)``;
 - ``v_desvio_liquido`` — desvio contábil derivado, sem alterar nenhum valor;
 - ``v_folha_conjunto`` — fato ⋈ conjuntos versionados (``folha_mensal@1``,
-  ``complementos@1``), com ``conjunto_id``/``conjunto_versao`` em cada linha.
+  ``complementos@1``), com ``conjunto_id``/``conjunto_versao`` em cada linha;
+- ``v_unidade`` — grão ``(competencia, conjunto_id, conjunto_versao,
+  sigla_ua)``: contagens, somas e faixa de linhas por unidade;
+- ``v_vinculo_competencia`` — grão ``(competencia, conjunto_id,
+  conjunto_versao, matricula, sigla_ua)``: medidas do vínculo no mês e flag de
+  chave múltipla;
+- ``v_matricula_competencia`` — grão ``(competencia, conjunto_id,
+  conjunto_versao, matricula)``: medidas da matrícula no mês, quantidade de
+  vínculos distintos (``vinculos_distintos``) e flags de chave múltipla e de
+  líquido negativo.
+
+As três views agregadas **não** traduzem ``sigla_ua`` para órgão/área. Esse
+mapeamento vive em ``analytics.mapeamento`` e é aplicado no serviço analítico;
+importá-lo daqui criaria dependência circular ``etl → analytics``. As views
+expõem apenas o grão e as medidas, sempre com ``conjunto_id``/``conjunto_versao``
+para que o consumidor saiba qual recorte versionado está sendo somado.
 
 Sessão: uma conexão DuckDB em memória por diretório de dados, protegida por
 lock (a conexão DuckDB não é segura para uso concorrente). ``temp_directory``
@@ -147,6 +162,57 @@ def _views_sql(settings: Settings) -> list[str]:
           FROM v_pagamento
         """,
         f"CREATE OR REPLACE VIEW v_folha_conjunto AS\n{folha_sql}",
+        """
+        CREATE OR REPLACE VIEW v_unidade AS
+        SELECT competencia,
+               conjunto_id,
+               conjunto_versao,
+               sigla_ua,
+               count(*)                     AS registros,
+               count(DISTINCT matricula)    AS matriculas_distintas,
+               count(DISTINCT tipo_folha)   AS tipos_distintos,
+               sum(valor_bruto)             AS soma_bruto,
+               sum(valor_liquido)           AS soma_liquido,
+               min(source_line)             AS primeira_linha,
+               max(source_line)             AS ultima_linha
+          FROM v_folha_conjunto
+         GROUP BY competencia, conjunto_id, conjunto_versao, sigla_ua
+        """,
+        """
+        CREATE OR REPLACE VIEW v_vinculo_competencia AS
+        SELECT competencia,
+               conjunto_id,
+               conjunto_versao,
+               matricula,
+               sigla_ua,
+               count(*)                     AS registros,
+               count(DISTINCT tipo_folha)   AS tipos_distintos,
+               sum(valor_bruto)             AS soma_bruto,
+               sum(valor_liquido)           AS soma_liquido,
+               min(source_line)             AS primeira_linha,
+               max(source_line)             AS ultima_linha,
+               bool_or(multiplos_registros) AS tem_chave_multipla
+          FROM v_folha_conjunto
+         GROUP BY competencia, conjunto_id, conjunto_versao, matricula, sigla_ua
+        """,
+        """
+        CREATE OR REPLACE VIEW v_matricula_competencia AS
+        SELECT competencia,
+               conjunto_id,
+               conjunto_versao,
+               matricula,
+               count(*)                     AS registros,
+               count(DISTINCT sigla_ua)     AS vinculos_distintos,
+               count(DISTINCT tipo_folha)   AS tipos_distintos,
+               sum(valor_bruto)             AS soma_bruto,
+               sum(valor_liquido)           AS soma_liquido,
+               min(valor_bruto)             AS minimo_bruto,
+               max(valor_bruto)             AS maximo_bruto,
+               bool_or(multiplos_registros) AS tem_chave_multipla,
+               bool_or(valor_liquido < 0)   AS tem_liquido_negativo
+          FROM v_folha_conjunto
+         GROUP BY competencia, conjunto_id, conjunto_versao, matricula
+        """,
     ]
 
 

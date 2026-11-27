@@ -20,6 +20,8 @@ import {
 } from '../utils.js';
 import { mountChart, PALETTE } from '../components/charts.js';
 import { baseTableOptions, destroyTable, keyboardRows } from '../components/tables.js';
+import { mountComparacaoPanel, validateMatricula } from '../components/comparacao.js';
+import { mountTimelinePanel } from '../components/timeline.js';
 
 const ESTADO_INICIAL = `<div class="profile-intro">
   <div class="profile-intro-icon">${icon('users')}</div>
@@ -133,6 +135,8 @@ export function render(ctx) {
   let requestToken = 0;
   let chart = null;
   let table = null;
+  let comparacaoPanel = null;
+  let timelinePanel = null;
 
   const setFormError = (message) => {
     if (!formError) return;
@@ -150,6 +154,10 @@ export function render(ctx) {
     chart = null;
     destroyTable(table);
     table = null;
+    comparacaoPanel?.destroy();
+    comparacaoPanel = null;
+    timelinePanel?.destroy();
+    timelinePanel = null;
   };
 
   const mostrarInicial = () => {
@@ -279,7 +287,10 @@ export function render(ctx) {
           <span>Janela: últimas competências em que a matrícula aparece</span>
           <span class="mono">GET /api/analytics/perfil</span>
         </div>
-      </section>`;
+      </section>
+
+      <div data-region="perfil-comparacao" style="margin-top:14px"></div>
+      <div data-region="perfil-timeline" style="margin-top:14px"></div>`;
 
     // Gráfico: eixo X = competências distintas; cada ponto é um registro.
     const competencias = [...new Set(serie.map((item) => item.competencia).filter(Boolean))].sort();
@@ -424,26 +435,32 @@ export function render(ctx) {
     } else if (host) {
       host.innerHTML = '<div class="table-empty">Nenhum registro na série.</div>';
     }
+
+    // Bloco A: comparação contextual e linha do tempo da mesma matrícula.
+    // A comparação usa a última competência observada (ou a global, como fallback).
+    const competenciaComparacao = posicao?.competencia || resumo?.ultima || filters?.competencia || '';
+    comparacaoPanel = mountComparacaoPanel(result.querySelector('[data-region="perfil-comparacao"]'), {
+      matricula: data.matricula,
+      competencia: competenciaComparacao,
+      conjunto,
+    });
+    timelinePanel = mountTimelinePanel(result.querySelector('[data-region="perfil-timeline"]'), {
+      matricula: data.matricula,
+      conjunto,
+      limiteCompetencias: 70,
+      limiarVariacao: 30,
+    });
   };
 
   const buscar = (raw) => {
-    const matricula = String(raw ?? '').trim();
+    const validacao = validateMatricula(raw);
     setFormError('');
-    if (!matricula) {
-      setFormError('Informe a matrícula para consultar o histórico.');
+    if (!validacao.ok) {
+      setFormError(validacao.error);
       input?.focus();
       return;
     }
-    if (matricula.length > 32) {
-      setFormError('A matrícula deve ter no máximo 32 caracteres.');
-      input?.focus();
-      return;
-    }
-    if (!/^[0-9A-Za-z._-]+$/.test(matricula)) {
-      setFormError('Use apenas dígitos, letras, ponto, hífen ou sublinhado. Zeros à esquerda são preservados.');
-      input?.focus();
-      return;
-    }
+    const { matricula } = validacao;
 
     const token = ++requestToken;
     cleanupResult();

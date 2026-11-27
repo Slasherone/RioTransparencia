@@ -249,3 +249,77 @@ de segurança: todo commit é leitura externa; `data/` permanece ignorado e nenh
 amostra ou arquivo bruto pode ser versionado. Antes do primeiro push foi verificado: `git ls-files
 data` vazio, nenhum `.env` rastreado, nenhum arquivo acima de 1 MB além das bibliotecas vendorizadas
 e nenhuma credencial em arquivo rastreado.
+
+## D058 — 2026-11-26 — Views de apoio sobre `v_folha_conjunto`, sem mapeamento no DuckDB
+`v_unidade`, `v_vinculo_competencia` e `v_matricula_competencia` foram criadas em `etl/views.py`
+sobre `v_folha_conjunto`, preservando `conjunto_id`/`conjunto_versao` no grão. As views **não**
+fazem join com `mapeamento_ua`: importar `analytics.mapeamento` em `etl` criaria dependência
+circular (`etl → analytics → etl.views`). O mapeamento por prefixo continua aplicado no SQL do
+serviço analítico (D053). Nenhuma view materializa dados; atualizar o ponteiro reflete de imediato.
+`v_tipo_folha_catalogo` permanece pendente.
+
+## D059 — 2026-11-26 — Comparação contextual com supressão por `k`
+`GET /api/analytics/comparacao` compara o **maior registro da matrícula** na competência com um
+grupo de referência (`orgao`, `area` ou `geral`), na métrica bruta ou líquida. A unidade é o
+registro de pagamento; a posição é `count(valor <= alvo)` (empates compartilham posição) e a
+diferença é calculada em relação à **mediana** do grupo. Em empate no valor máximo entre
+unidades, a unidade de referência é o menor `SIGLA_UA` (determinístico, não a ordem de varredura).
+Grupos com menos de `k` registros **e** de `k` matrículas distintas têm as estatísticas
+suprimidas — só registros não bastam, porque várias linhas da mesma matrícula produziriam
+percentis de uma única pessoa. Uma mediana não positiva não gera diferença percentual (apenas
+absoluta), para não inverter o sinal. A resposta nunca inclui nome ou matrícula de terceiros.
+Limitação declarada: a fonte não traz cargo, função ou situação funcional, então o grupo não
+controla esses atributos. O rótulo `geral` é o **conjunto declarado inteiro**, não a Prefeitura
+completa.
+
+## D060 — 2026-11-26 — Linha do tempo é observacional; ausência nunca é desligamento
+`GET /api/analytics/timeline` deriva eventos apenas do que está publicado: primeira/última
+observação, mudança no conjunto de `SIGLA_UA`, mudança no conjunto de `tipo_folha`, lacunas entre
+observações, variação percentual acima de limiar configurável (padrão 30%) e múltiplos vínculos na
+mesma competência. Valores por competência são a **soma bruta/líquida dos registros da matrícula**,
+incluindo múltiplos vínculos; nada é consolidado entre matrículas. Lacuna é ausência de registro,
+**nunca** desligamento confirmado; a fonte não tem admissão, exoneração ou situação funcional.
+O evento `multiplos_vinculos` é emitido na primeira observação com ≥2 unidades e na transição
+<2 → ≥2; o resumo conta **todas** as competências com ≥2 unidades, então pode ser maior que o
+número de eventos.
+
+## D061 — 2026-11-26 — IPCA via SIDRA 1737/2266, em JSON local e com fallback nominal
+A série oficial é obtida de `servicodados.ibge.gov.br` (tabela 1737, variável 2266 — número-índice;
+a variável 63 é variação e não serve como índice) e gravada em
+`data/metadata/ipca/serie.json` com fonte, URL, data de obtenção, período e SHA-256 do conteúdo.
+O fator é `índice(referência) / índice(competência)`, com 12 casas, e o valor corrigido é arredondado
+em centavos. A referência padrão é o fim do intervalo consultado. Se a série não existir, estiver
+incompleta ou a competência faltar, a resposta volta **nominal** com `correcao.observacao` e aviso
+`ipca_indisponivel` — nenhuma rota depende de rede para funcionar. Métricas de contagem não são
+corrigidas. A coleta é manual (`python -m riotransparencia.analytics.ipca atualizar`), permitida
+apenas para o domínio oficial do IBGE.
+
+> Execução real em 2026-11-27: 240 competências (200611–202610), SHA-256
+> `94079da4564519dc40e4f65a71955af43409235f7c2933162ed8a265175f7585`.
+> A correção real foi conferida contra o fator não arredondado em 70 competências,
+> com delta máximo de 0 centavo.
+
+## D062 — 2026-11-26 — Faixas analíticas configuráveis com versão no SQLite
+As faixas de remuneração passam a ser persistidas na tabela operacional `configuracoes`
+(`chave="faixas_remuneracao"`, valor JSON, `versao`, timestamps), com padrão
+`20000, 30000, 40000, 50000`. `PUT /api/configuracoes/faixas` exige 1 a 10 valores positivos,
+estritamente crescentes e com até 2 casas; cada escrita incrementa a versão e atualiza
+`updated_at`. Nenhum resultado é alterado retroativamente: novas consultas usam a versão vigente
+e o envelope registra os filtros aplicados. As faixas são recortes analíticos, não limites legais.
+
+## D063 — 2026-11-26 — Rotas novas mantêm o prefixo `/api` (sem migração para `/api/v1`)
+A arquitetura previa `/api/v1`, mas a aplicação já publica `/api` e o frontend estável depende
+disso. As rotas de comparação, timeline e configurações foram adicionadas em `/api` para não
+quebrar contratos existentes. A migração para `/api/v1`, se necessária, será uma decisão própria,
+com alias temporário e atualização conjunta de backend, frontend e testes.
+
+## D064 — 2026-11-26 — Portas detalhadas sem cache HTTP e sem access log
+As rotas que devolvem matrícula/valores individuais (`perfil`, `comparacao`, `timeline`,
+`ranking`, `anomalias/registros`) recebem `Cache-Control: no-store` por middleware. O script
+`run_backend.ps1` sobe o uvicorn com `--no-access-log` para não gravar a query string com
+matrícula no log de acesso. A interface também nunca coloca a matrícula no hash da URL nem em
+`localStorage`/`sessionStorage`. Limitação: o histórico de rede do navegador e o log do proxy
+local (se houver) ainda veem a requisição; uma evolução futura pode trocar as rotas detalhadas
+por `POST` com corpo e/ou token opaco.
+
+
