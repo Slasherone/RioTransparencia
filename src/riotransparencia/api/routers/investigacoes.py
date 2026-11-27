@@ -163,7 +163,7 @@ def adicionar_documento(
 def dossie(
     investigacao_id: int,
     service: ServiceDep,
-    formato: Annotated[Literal["html", "csv", "pdf"], Query()] = "html",
+    formato: Annotated[Literal["html", "csv", "pdf", "xlsx"], Query()] = "html",
 ) -> Response:
     """Dossiê de trabalho em HTML/CSV; PDF requer reportlab autorizado."""
     conteudo, media_type, nome = service.dossie(investigacao_id, formato)

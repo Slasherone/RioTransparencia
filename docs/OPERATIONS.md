@@ -208,9 +208,9 @@ externa.
   investigação sem necessidade.
 - Quando o arquivo publicado muda, a evidência fica `alterado`/`ausente` até que o
   operador use “Revalidar”. A conclusão anterior **não** é sobrescrita.
-- Dossiê: `GET /api/investigacoes/{id}/dossie?formato=html|csv` (download local).
-  PDF exige `reportlab`, que **não** está instalado; a rota responde 503 explicativo
-  e a interface desabilita o botão até autorização/instalação.
+- Dossiê: `GET /api/investigacoes/{id}/dossie?formato=html|csv|pdf|xlsx` (download local).
+  PDF (`reportlab`) e Excel (`openpyxl`) estão instalados e autorizados; em ambiente sem as
+  bibliotecas, a rota responde 503 explicativo e a interface desabilita o formato.
 - Documentos referenciados devem ficar em `data/reports/` ou `data/documents/`;
   caminhos absolutos, `..`, `docs/` e `data/raw/` são recusados.
 

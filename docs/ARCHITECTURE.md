@@ -854,8 +854,9 @@ Regras:
   arquivo, `source_line`, build e critério. A revalidação compara o SHA registrado com o build
   publicado atual (`etl_competencia`, com fallback em `files`); conclusões nunca são
   sobrescritas automaticamente.
-- Dossiês são gerados localmente. HTML e CSV não dependem de biblioteca externa; PDF usa
-  `reportlab` quando autorizado/instalado e responde 503 explicativo quando ausente (D067).
+- Dossiês são gerados localmente. HTML e CSV não dependem de biblioteca externa; PDF
+  (`reportlab`) e XLSX (`openpyxl`) foram autorizados/instalados; em ambiente sem eles, a rota
+  responde 503 explicativo (D067).
 
 ---
 

@@ -691,8 +691,8 @@ O trabalho humano da Fase 7 vive no SQLite operacional, nunca no Parquet:
 `files`). Status possíveis: `ok`, `alterado`, `ausente`, `sem_referencia`, `indisponivel`
 (quando as tabelas de ingestão/ETL não existem). `revalidado_em` é preenchido na criação como
 “SHA vigente no registro”; a revalidação explícita atualiza esse par e registra histórico.
-A revalidação não altera conclusões. O dossiê HTML/CSV usa apenas a biblioteca padrão; PDF é
-opcional via `reportlab` (D067).
+A revalidação não altera conclusões. O dossiê HTML/CSV usa apenas a biblioteca padrão; PDF
+(`reportlab`) e XLSX (`openpyxl`) foram autorizados e instalados (D067).
 
 ---
 

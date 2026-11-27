@@ -533,6 +533,8 @@ class InvestigacoesService:
         formatos = ["html", "csv"]
         if importlib.util.find_spec("reportlab") is not None:
             formatos.append("pdf")
+        if importlib.util.find_spec("openpyxl") is not None:
+            formatos.append("xlsx")
         return formatos
 
     def dossie(self, investigacao_id: int, formato: str) -> tuple[bytes, str, str]:
@@ -567,8 +569,26 @@ class InvestigacoesService:
                 "application/pdf",
                 f"investigacao-{investigacao_id}.pdf",
             )
+        if formato == "xlsx":
+            if "xlsx" not in detalhe.formatos_dossie:
+                raise ServicoIndisponivel(
+                    "Geração de Excel indisponível: a biblioteca openpyxl não está instalada.",
+                    avisos=["exportacao_xlsx_indisponivel", "instalar_dependencia_autorizada"],
+                )
+            try:
+                conteudo_xlsx = self._dossie_xlsx(detalhe)
+            except ImportError as exc:
+                raise ServicoIndisponivel(
+                    "Geração de Excel indisponível: falha ao importar openpyxl.",
+                    avisos=["exportacao_xlsx_indisponivel", "dependencia_invalida"],
+                ) from exc
+            return (
+                conteudo_xlsx,
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                f"investigacao-{investigacao_id}.xlsx",
+            )
         raise ParametroInvalido(
-            "formato deve ser html, csv ou pdf.", campo="formato"
+            "formato deve ser html, csv, pdf ou xlsx.", campo="formato"
         )
 
     def _dossie_html(self, detalhe: InvestigacaoDetalhe) -> str:
@@ -792,6 +812,139 @@ class InvestigacoesService:
             )
         writer.writerow(["conclusoes", detalhe.id, _csv_safe(detalhe.conclusoes or ""), "", "", "", "", ""])
         writer.writerow(["limitacoes", detalhe.id, "não é conclusão jurídica; revisar antes de uso externo", "", "", "", "", ""])
+        return buffer.getvalue()
+
+    def _dossie_xlsx(self, detalhe: InvestigacaoDetalhe) -> bytes:
+        """Excel com abas de identificação, evidências, comentários e histórico."""
+        from openpyxl import Workbook  # type: ignore[import-not-found]
+
+        wb = Workbook()
+        resumo = wb.active
+        resumo.title = "Investigacao"
+        resumo.append(["Campo", "Valor"])
+        for campo, valor in (
+            ("ID", detalhe.id),
+            ("Título", _csv_safe(detalhe.titulo)),
+            ("Assunto", _csv_safe(detalhe.assunto)),
+            ("Categoria", _csv_safe(detalhe.categoria)),
+            ("Prioridade", detalhe.prioridade),
+            ("Status", detalhe.status),
+            ("Responsável", _csv_safe(detalhe.responsavel or "")),
+            ("Criada em", detalhe.created_at),
+            ("Atualizada em", detalhe.updated_at),
+            ("Arquivada em", detalhe.archived_at or ""),
+            ("Observações", _csv_safe(detalhe.observacoes or "")),
+            ("Conclusões", _csv_safe(detalhe.conclusoes or "")),
+            ("Revalidação pendente", "sim" if detalhe.revalidacao_pendente else "não"),
+        ):
+            resumo.append([campo, valor])
+
+        def aba(nome: str, cabecalho: list[str], linhas: list[list[object]]) -> None:
+            ws = wb.create_sheet(nome)
+            ws.append(cabecalho)
+            for linha in linhas:
+                ws.append([_csv_safe(item) if isinstance(item, str) else item for item in linha])
+
+        aba(
+            "Evidencias",
+            [
+                "ID",
+                "Título",
+                "Competência",
+                "Linha",
+                "SHA registrado",
+                "Revalidado em",
+                "Revalidado SHA",
+                "SHA atual",
+                "Status",
+                "Critério",
+                "Resultado",
+                "Valor",
+                "Base",
+                "Build",
+                "Coletado em",
+            ],
+            [
+                [
+                    ev.id,
+                    ev.titulo,
+                    ev.competencia or "",
+                    ev.source_line or "",
+                    ev.arquivo_sha256 or "",
+                    ev.revalidado_em or "",
+                    ev.revalidado_sha256 or "",
+                    ev.sha_atual or "",
+                    ev.status_revalidacao,
+                    ev.criterio or "",
+                    ev.resultado or "",
+                    ev.valor_observado or "",
+                    ev.base_versao or "",
+                    ev.etl_run_id or "",
+                    ev.coletado_em or "",
+                ]
+                for ev in detalhe.evidencias
+            ],
+        )
+        aba(
+            "Comentarios",
+            ["ID", "Autor", "Data", "Texto"],
+            [
+                [c.id, c.autor or "", c.created_at, c.texto]
+                for c in detalhe.comentarios
+            ],
+        )
+        aba(
+            "Documentos",
+            ["ID", "Título", "Caminho", "SHA", "Descrição", "Data"],
+            [
+                [
+                    d.id,
+                    d.titulo,
+                    d.caminho,
+                    d.sha256 or "",
+                    d.descricao or "",
+                    d.created_at,
+                ]
+                for d in detalhe.documentos
+            ],
+        )
+        aba(
+            "Historico",
+            ["ID", "Campo", "Anterior", "Novo", "Autor", "Detalhe", "Data"],
+            [
+                [
+                    h.id,
+                    h.campo,
+                    h.valor_anterior or "",
+                    h.valor_novo or "",
+                    h.autor or "",
+                    h.detalhe or "",
+                    h.created_at,
+                ]
+                for h in detalhe.historico
+            ],
+        )
+        aba(
+            "Limitacoes",
+            ["Item"],
+            [
+                ["Documento de trabalho local; não é conclusão jurídica."],
+                ["Valor elevado ou outlier não comprova irregularidade."],
+                ["Ausência de registro não confirma desligamento."],
+                ["Revalidação é explícita e não sobrescreve conclusões."],
+            ],
+        )
+        for ws in wb.worksheets:
+            for column_cells in ws.columns:
+                largura = max(
+                    (len(str(cell.value)) if cell.value is not None else 0)
+                    for cell in column_cells
+                )
+                ws.column_dimensions[column_cells[0].column_letter].width = min(
+                    max(largura + 2, 12), 60
+                )
+        buffer = io.BytesIO()
+        wb.save(buffer)
         return buffer.getvalue()
 
     def _dossie_pdf(self, detalhe: InvestigacaoDetalhe) -> bytes:

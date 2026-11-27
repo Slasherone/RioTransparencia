@@ -343,15 +343,14 @@ consulta automaticamente o valor atual da linha: mostrar valores anteriores/atua
 ler a folha sob demanda e foi deliberadamente deixado para uma decisão futura; por ora o dossiê
 mostra o SHA registrado e o SHA atual, e o operador decide se revalida.
 
-## D067 — 2026-11-26 — Dossiê HTML/CSV agora; PDF depende de biblioteca autorizada
+## D067 — 2026-11-26 — Dossiê HTML/CSV/PDF/XLSX local
 O dossiê é gerado localmente com identificação, observações, evidências (SHA completo, base e
 build), comentários, documentos, histórico, conclusões, metodologia e limitações. HTML e CSV usam
-apenas a biblioteca padrão e são baixados com `Content-Disposition`. PDF está implementado
-como adaptador opcional para `reportlab`, com o mesmo conteúdo em texto (sem gráficos/tabelas
-renderizadas); como a dependência não foi autorizada nem instalada, a rota responde **503** com
-`avisos=["exportacao_pdf_indisponivel","instalar_dependencia_autorizada"]` e a interface
-desabilita o botão. Instalar `reportlab` (e `openpyxl` para Excel) exige autorização explícita
-do usuário; o restante do módulo não depende dessas bibliotecas.
+apenas a biblioteca padrão; PDF usa `reportlab` e Excel usa `openpyxl`, ambos instalados no
+ambiente virtual e declarados no `pyproject.toml` após autorização do usuário. Em uma instalação
+sem essas bibliotecas, a rota correspondente responde **503** com aviso explícito e a interface
+desabilita o formato. O PDF é textual (sem gráficos/tabelas renderizadas); o Excel traz abas de
+identificação, evidências, comentários, documentos, histórico e limitações.
 
 
 

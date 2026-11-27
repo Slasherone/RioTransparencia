@@ -188,6 +188,10 @@ export function dossieActionsHtml(detail) {
       ${icon('file', 'icon icon-sm')} PDF indisponível
     </span>`);
   }
+  if (formatos.includes('xlsx')) {
+    botoes.push(`<a class="btn btn-sm" href="${escapeAttr(investigacaoDossieHref(id, 'xlsx'))}"
+      download title="Baixar dossiê de trabalho em Excel">${icon('download', 'icon icon-sm')} Dossiê Excel</a>`);
+  }
   return `<span class="inves-dossie-actions" role="group" aria-label="Exportar dossiê">${botoes.join('')}</span>`;
 }
 
@@ -197,7 +201,7 @@ export function dossiePdfNoteHtml(detail) {
     return `<p class="inves-hint">PDF disponível nesta instalação. O dossiê organiza referências e conclusões humanas; não é peça jurídica.</p>`;
   }
   return `<p class="inves-pdf-note">${icon('alert', 'icon icon-xs')}
-    PDF indisponível nesta instalação (dependência não autorizada). Use HTML ou CSV.</p>`;
+    PDF indisponível nesta instalação (dependência não autorizada). Use HTML, CSV${formatos.includes('xlsx') ? ' ou Excel' : ''}.</p>`;
 }
 
 /* --------------------------------------------------------------------------

@@ -131,17 +131,18 @@ configuráveis e Central de Inteligência. Depois: Fase 8 (qualidade/documentaç
       estados `ok|alterado|ausente|sem_referencia`; conclusões nunca são sobrescritas (D066).
 - [x] **Impacto agregado:** `/api/investigacoes/impactos` lista investigações com evidências
       alteradas/ausentes.
-- [x] **Dossiê:** HTML e CSV locais com identificação, evidências, SHA, comentários, documentos,
-      histórico, conclusões, metodologia e limitações; PDF via `reportlab` opcional, 503 quando
-      a dependência não está instalada (D067).
+- [x] **Dossiê:** HTML, CSV, PDF e XLSX locais com identificação, evidências, SHA, base/build,
+      comentários, documentos, histórico, conclusões, metodologia e limitações. `reportlab` e
+      `openpyxl` foram autorizados e instalados; a rota mantém fallback 503 em ambientes sem as
+      bibliotecas (D067).
 - [x] **Frontend:** rota `#/investigacoes`, lista com KPIs/filtros, criação em drawer, detalhe,
-      edição, evidências com “Usar SHA atual” e “Revalidar”, comentários, documentos e dossiê.
-      Somente o ID interno vai para a URL; conteúdo humano não é persistido no navegador.
+      edição, evidências com “Usar SHA atual” e “Revalidar”, comentários, documentos e dossiê
+      HTML/CSV/PDF/XLSX. Somente o ID interno vai para a URL; conteúdo humano não é persistido
+      no navegador.
 - [x] **Testes:** 20 novos testes de API/schema; suíte total em **394 passando**; `ruff` limpo.
 - [x] **Validação em navegador (base sintética em `data/tmp/qa_invest`):** detalhe com impacto,
-      revalidação explícita, botões HTML/CSV, PDF desabilitado com explicação e zero erro de
-      console não esperado.
-- [ ] PDF do dossiê e Excel dependem de autorização para instalar `reportlab`/`openpyxl` (D067).
+      revalidação explícita, botões de dossiê, PDF/Excel disponíveis e zero erro de console não
+      esperado.
 
 ## Em andamento
 
@@ -190,8 +191,8 @@ configuráveis e Central de Inteligência. Depois: Fase 8 (qualidade/documentaç
   grupos abaixo de k são suprimidos.
 - IPCA pode ter revisões do IBGE; a série local guarda hash e data de obtenção, mas não um histórico
   de versões (evolução planejada no `DATA_MODEL` §17.2).
-- Dossiê PDF e exportação Excel dependem de `reportlab`/`openpyxl`, ainda não autorizados;
-  HTML/CSV funcionam sem dependência.
+- Dossiê PDF/XLSX usa dependências opcionais autorizadas (`reportlab`/`openpyxl`); em ambiente
+  sem elas, o formato responde 503. HTML/CSV permanecem independentes.
 - Documentos de investigação são metadados; o módulo não copia o arquivo nem valida seu conteúdo
   além do SHA informado.
 

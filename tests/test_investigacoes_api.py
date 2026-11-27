@@ -308,6 +308,14 @@ def test_dossie_html_csv_e_pdf(cliente) -> None:
         assert pdf.status_code == 503
         assert "exportacao_pdf_indisponivel" in pdf.json()["avisos"]
 
+    xlsx = cliente.get(f"/api/investigacoes/{criada['id']}/dossie?formato=xlsx")
+    if xlsx.status_code == 200:
+        assert "spreadsheetml" in xlsx.headers["content-type"]
+        assert xlsx.content.startswith(b"PK")
+    else:
+        assert xlsx.status_code == 503
+        assert "exportacao_xlsx_indisponivel" in xlsx.json()["avisos"]
+
 
 def test_validacoes(cliente) -> None:
     assert cliente.post("/api/investigacoes", json={}).status_code == 422
