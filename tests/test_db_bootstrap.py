@@ -18,3 +18,26 @@ def test_bootstrap_idempotent(tmp_path, monkeypatch):
         conn.close()
     assert len(rows) == 1
     assert rows[0]["version"] == bs.SCHEMA_VERSION
+
+
+def test_bootstrap_cria_tabelas_de_investigacao(tmp_path, monkeypatch):
+    settings = Settings(data_dir=tmp_path / "data")
+    monkeypatch.setattr(bs, "get_settings", lambda: settings)
+    bs.bootstrap_database()
+    conn = bs.get_conn()
+    try:
+        tabelas = {
+            row["name"]
+            for row in conn.execute(
+                "SELECT name FROM sqlite_master WHERE type = 'table'"
+            )
+        }
+    finally:
+        conn.close()
+    assert {
+        "investigacoes",
+        "investigacao_evidencias",
+        "investigacao_comentarios",
+        "investigacao_documentos",
+        "investigacao_historico",
+    } <= tabelas

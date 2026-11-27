@@ -781,6 +781,12 @@ escrito à mão em paralelo.
 > `precos=nominal|real` em `serie`, `evolucao-tipo` e `evolucao-orgao`, e
 > `/api/configuracoes/faixas` (GET/PUT versionado). A migração para `/api/v1`
 > continua pendente (D063).
+>
+> A Fase 7 adicionou `/api/investigacoes` (CRUD, comentários, evidências, documentos,
+> revalidação, impactos), `/api/investigacoes/sha-atual` (SHA do build usado na
+> revalidação) e `/api/investigacoes/{id}/dossie?formato=html|csv|pdf`.
+> São rotas operacionais locais, sem envelope analítico; o dossiê HTML/CSV é
+> gerado sem dependência externa (D065–D067).
 
 ### 11.3 Fronteira de privacidade no serviço
 
@@ -830,7 +836,9 @@ reprocessamento — nunca resultado parcial silencioso.
 | `mapping_registry` | versões de mapeamento, SHA, status, aprovação | proposto |
 | `conjunto_registry` | versões de conjuntos de folha | proposto |
 | `indicador_registry` | especificações versionadas | proposto |
-| `investigacoes`, `evidencias`, `comentarios` | Fase 7 | futuro |
+| `investigacoes` | trabalho humano: título, assunto, categoria, prioridade, status, responsável, observações, conclusões | **existe** (D065) |
+| `investigacao_evidencias` | referência a competência, SHA, linha, build, critério e revalidação | **existe** (D065) |
+| `investigacao_comentarios`, `investigacao_documentos`, `investigacao_historico` | comentários, metadados de documentos e trilha de alterações | **existe** (D065) |
 | `configuracoes` | parâmetros versionados (faixas) | **existe** (D062) |
 | `regras`, `alertas`, `favoritos` | Fases 7/8 | futuro |
 
@@ -839,7 +847,14 @@ Regras:
 - WAL habilitado para leitura concorrente com escrita;
 - backup consistente via API de backup do SQLite (`Connection.backup`), não por cópia de
   arquivo com WAL ativo;
-- toda tabela tem `created_at`/`updated_at` em UTC ISO-8601.
+- toda tabela tem timestamps próprios; as tabelas de investigação usam `created_at` (e
+  `updated_at` em `investigacoes`).
+- Evidências de investigação **não copiam** a linha da folha: guardam competência, SHA-256 do
+  arquivo, `source_line`, build e critério. A revalidação compara o SHA registrado com o build
+  publicado atual (`etl_competencia`, com fallback em `files`); conclusões nunca são
+  sobrescritas automaticamente.
+- Dossiês são gerados localmente. HTML e CSV não dependem de biblioteca externa; PDF usa
+  `reportlab` quando autorizado/instalado e responde 503 explicativo quando ausente (D067).
 
 ---
 

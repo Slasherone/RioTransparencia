@@ -77,6 +77,12 @@ const SHORTCUTS = [
     desc: 'Subsídio do Prefeito por vigência e classificação indicativa.',
   },
   {
+    route: 'investigacoes',
+    icon: 'shield',
+    title: 'Investigações',
+    desc: 'Hipóteses, evidências referenciadas, revalidação e dossiê local.',
+  },
+  {
     route: 'perfil',
     icon: 'users',
     title: 'Perfil individual',

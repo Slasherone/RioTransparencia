@@ -302,7 +302,30 @@ export function render(ctx) {
         <li>As faixas são <strong>filtros analíticos cumulativos</strong>, não limites jurídicos, não o teto constitucional e não um juízo sobre a remuneração.</li>
       </ul>
 
-      <h2>17. Referências internas</h2>
+      <h2>17. Investigações, evidências e dossiê</h2>
+      <p>O módulo de <strong>Investigações</strong> organiza <strong>trabalho humano</strong>: uma hipótese, as referências que a sustentam, comentários, documentos e a conclusão do operador. Ele fica no SQLite operacional local e não substitui a análise da base nem produz conclusão automática.</p>
+      <div class="table-wrap" style="margin:12px 0;border:1px solid var(--line-soft);border-radius:10px">
+        <table class="data-table">
+          <thead><tr><th scope="col">Status de revalidação</th><th scope="col">Significado</th><th scope="col">Ação na interface</th></tr></thead>
+          <tbody>
+            <tr><td><span class="badge badge-ok">OK</span></td><td>O SHA-256 registrado (ou o último revalidado) confere com o build publicado da competência.</td><td>Nenhuma; a evidência está em dia.</td></tr>
+            <tr><td><span class="badge badge-warn">Alterado</span></td><td>O arquivo publicado mudou desde o registro ou da última revalidação.</td><td><strong>Revalidar</strong> confirma o SHA atual; a conclusão não é sobrescrita.</td></tr>
+            <tr><td><span class="badge badge-danger">Ausente</span></td><td>Não há build publicado para a competência no momento da conferência.</td><td><strong>Revalidar</strong> tenta a conferência; se não houver build, a API informa o erro e nada é alterado.</td></tr>
+            <tr><td><span class="badge badge-neutral">Base indisponível</span></td><td>As tabelas de ingestão/ETL não existem nesta instalação; o SHA do build não pôde ser conferido.</td><td>Não é pendência automática nem “alterado”. A referência permanece registrada e o preenchimento manual continua disponível.</td></tr>
+            <tr><td><span class="badge badge-neutral">Sem referência</span></td><td>Faltam competência ou SHA-256 para conferir o arquivo.</td><td>Complete a referência em uma nova evidência; não há o que revalidar.</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <ul>
+        <li><strong>Evidência é referência, não cópia.</strong> Ela aponta para competência, SHA-256 do arquivo, linha de origem, build do ETL e critério. Nenhum nome, matrícula ou linha da folha é copiado para o módulo.</li>
+        <li><strong>Revalidação é explícita.</strong> Quando o arquivo publicado muda ou some, a investigação recebe uma pendência e a evidência fica marcada como “alterado” ou “ausente”. A conclusão registrada <strong>não</strong> é reescrita automaticamente: o operador decide quando revalidar.</li>
+        <li><strong>O SHA atual vem do build, não do arquivo bruto.</strong> No formulário de nova evidência, ao informar uma competência válida (AAAAMM), a interface consulta <span class="mono">GET /api/investigacoes/sha-atual</span> e oferece o SHA atual do build publicado. Se não houver build (<span class="mono">sem_build_publicado</span>) ou as tabelas de ingestão/ETL não existirem (<span class="mono">base_sem_tabelas</span>), a consulta exibe o aviso e o campo continua editável manualmente.</li>
+        <li><strong>Dossiê de trabalho.</strong> A exportação em HTML e CSV reúne identificação, evidências, comentários, documentos, histórico e conclusões. O PDF só é oferecido quando a dependência opcional está autorizada e instalada; caso contrário, a interface informa “PDF indisponível nesta instalação (dependência não autorizada)” e não chama a rota.</li>
+        <li><strong>Privacidade.</strong> Título, assunto, responsável, busca e comentários são conteúdo humano e permanecem apenas na memória da página e no banco local. A URL carrega somente o ID interno (<span class="mono">#/investigacoes?id=1</span>), além dos filtros globais; nada é gravado em <span class="mono">localStorage</span>/<span class="mono">sessionStorage</span>, logs ou telemetria.</li>
+        <li><strong>Limites.</strong> O dossiê organiza hipóteses e referências: <strong>não é conclusão jurídica</strong>, não é acusação e não substitui revisão humana. Valor elevado, outlier ou possível extrapolação de teto <strong>não comprovam irregularidade</strong>; ausência de registro não confirma desligamento.</li>
+      </ul>
+
+      <h2>18. Referências internas</h2>
       <p><code>docs/DATA_SOURCES.md</code> §6 (grão, chave, identidade contábil, normalização, cobertura do mapeamento) · <code>docs/DECISION_LOG.md</code> D023, D042, D046, D048, D049, D053 · <code>docs/REFERENCIAS_EXTERNAS.md</code> §2 (teto) e §4 (mapeamento) · <code>docs/ARCHITECTURE.md</code> §12 · <code>docs/DATA_MODEL.md</code>. Esta página reproduz apenas agregados; nenhuma linha individual é citada.</p>
     </article>
 

@@ -322,4 +322,36 @@ matrícula no log de acesso. A interface também nunca coloca a matrícula no ha
 local (se houver) ainda veem a requisição; uma evolução futura pode trocar as rotas detalhadas
 por `POST` com corpo e/ou token opaco.
 
+## D065 — 2026-11-26 — Investigações persistentes com referências, não cópias de linhas
+O módulo de investigações usa tabelas operacionais no SQLite (`investigacoes`,
+`investigacao_evidencias`, `investigacao_comentarios`, `investigacao_documentos`,
+`investigacao_historico`). Uma evidência guarda **referência** (competência, SHA-256 do
+arquivo, `source_line`, `etl_run_id`, critério, resultado e valor observado opcional), nunca
+uma cópia da linha da folha. O histórico registra criação, mudanças de campo, comentários,
+evidências, revalidações e documentos. Nenhuma investigação é excluída automaticamente;
+arquivamento é status. O módulo é local e não envia conteúdo a serviços externos.
+
+## D066 — 2026-11-26 — Revalidação explícita quando o arquivo publicado muda
+Cada evidência registra o SHA-256 vigente no momento da criação (`revalidado_sha256`). Ao
+consultar, o serviço compara esse valor com o build publicado mais recente da competência
+(`etl_competencia`, fallback `files`). O resultado é `ok`, `alterado`, `ausente`,
+`sem_referencia` ou `indisponivel` (quando as tabelas de ingestão/ETL não existem). `POST /investigacoes/{id}/evidencias/{eid}/revalidar` atualiza a referência
+para o SHA atual e registra histórico — sempre por ação explícita. **Nenhuma conclusão é
+sobrescrita**; a UI/dossiê mostram “revalidação pendente” e preservam o texto anterior. O
+endpoint `/api/investigacoes/impactos` agrega as investigações afetadas. O módulo **não**
+consulta automaticamente o valor atual da linha: mostrar valores anteriores/atualizados exigiria
+ler a folha sob demanda e foi deliberadamente deixado para uma decisão futura; por ora o dossiê
+mostra o SHA registrado e o SHA atual, e o operador decide se revalida.
+
+## D067 — 2026-11-26 — Dossiê HTML/CSV agora; PDF depende de biblioteca autorizada
+O dossiê é gerado localmente com identificação, observações, evidências (SHA completo, base e
+build), comentários, documentos, histórico, conclusões, metodologia e limitações. HTML e CSV usam
+apenas a biblioteca padrão e são baixados com `Content-Disposition`. PDF está implementado
+como adaptador opcional para `reportlab`, com o mesmo conteúdo em texto (sem gráficos/tabelas
+renderizadas); como a dependência não foi autorizada nem instalada, a rota responde **503** com
+`avisos=["exportacao_pdf_indisponivel","instalar_dependencia_autorizada"]` e a interface
+desabilita o botão. Instalar `reportlab` (e `openpyxl` para Excel) exige autorização explícita
+do usuário; o restante do módulo não depende dessas bibliotecas.
+
+
 

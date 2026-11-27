@@ -4,12 +4,13 @@ Atualizado em: 2026-11-26
 
 ## Fase atual
 
-**Fases 1–6 concluídas** (diagnóstico, coleta, ETL, API, frontend e inteligência analítica).
-A segunda entrega da Fase 6 acrescentou comparação contextual, linha do tempo, IPCA,
-faixas configuráveis e as views de apoio.
+**Fases 1–7 concluídas** (diagnóstico, coleta, ETL, API, frontend, inteligência analítica e
+investigações persistentes). A Fase 7 teve sua primeira entrega: CRUD de investigações,
+evidências referenciadas, revalidação, impacto e dossiê HTML/CSV.
 
-**Próximo:** Fase 7 — monitoramento, Central de Inteligência, investigações persistentes,
-evidências e dossiês.
+**Próximo:** Fase 7 (continuação) — monitoramento individual/institucional/da fonte, alertas
+configuráveis e Central de Inteligência. Depois: Fase 8 (qualidade/documentação), Fase 9
+(Rio Copilot) e Fase 10 (exportações, Playwright, backup e agendamento).
 
 ## Concluído
 
@@ -119,9 +120,32 @@ evidências e dossiês.
 - [x] Correção de bug de integração: `distribuicao.js` usava `faixasParam` sem importar; o `catch`
       mascarava o erro como “configuração indisponível”. Import corrigido e revalidado no navegador.
 
+### Fase 7 — Investigações persistentes (primeira entrega)
+- [x] **Schema SQLite:** `investigacoes`, `investigacao_evidencias`, `investigacao_comentarios`,
+      `investigacao_documentos` e `investigacao_historico`; migração `SCHEMA_VERSION=3` (D065).
+- [x] **API:** `GET/POST /api/investigacoes`, `GET/PATCH /{id}`, comentários, evidências,
+      documentos, revalidação, `/impactos` e dossiê (`html|csv|pdf`).
+- [x] **Evidência é referência:** competência, SHA-256 do arquivo, `source_line`, build, critério,
+      resultado e valor opcional; nenhuma linha da folha é copiada (D065).
+- [x] **Revalidação explícita:** compara o SHA registrado com `etl_competencia` (fallback `files`);
+      estados `ok|alterado|ausente|sem_referencia`; conclusões nunca são sobrescritas (D066).
+- [x] **Impacto agregado:** `/api/investigacoes/impactos` lista investigações com evidências
+      alteradas/ausentes.
+- [x] **Dossiê:** HTML e CSV locais com identificação, evidências, SHA, comentários, documentos,
+      histórico, conclusões, metodologia e limitações; PDF via `reportlab` opcional, 503 quando
+      a dependência não está instalada (D067).
+- [x] **Frontend:** rota `#/investigacoes`, lista com KPIs/filtros, criação em drawer, detalhe,
+      edição, evidências com “Usar SHA atual” e “Revalidar”, comentários, documentos e dossiê.
+      Somente o ID interno vai para a URL; conteúdo humano não é persistido no navegador.
+- [x] **Testes:** 19 novos testes de API/schema; suíte total em **393 passando**; `ruff` limpo.
+- [x] **Validação em navegador (base sintética em `data/tmp/qa_invest`):** detalhe com impacto,
+      revalidação explícita, botões HTML/CSV, PDF desabilitado com explicação e zero erro de
+      console não esperado.
+- [ ] PDF do dossiê e Excel dependem de autorização para instalar `reportlab`/`openpyxl` (D067).
+
 ## Em andamento
 
-- Nada em execução. Próximo bloco: **Fase 7**.
+- Nada em execução. Próximo bloco: **Fase 7 (continuação)** — monitoramento, alertas e Central.
 
 ## Fatos medidos (evidência em `docs/DATA_SOURCES.md` §5–6)
 
@@ -139,9 +163,8 @@ evidências e dossiês.
 
 ## Pendências
 
-- **Fase 7:** monitoramento individual/institucional/da fonte, alertas e regras versionadas,
-  Central de Inteligência, investigações persistentes (evidências, comentários, histórico),
-  impacto de alterações da base e dossiês.
+- **Fase 7 (continuação):** monitoramento individual/institucional/da fonte, alertas e regras
+  versionadas, Central de Inteligência e dossiê PDF (dependência opcional).
 - **Fase 8:** indicadores completos de qualidade, auditoria do ETL na UI, dicionário interativo,
   registro versionado de indicadores, linhagem navegável e documentos `METHODOLOGY.md`,
   `DATA_DICTIONARY.md`, `ETL.md`, `SECURITY.md`, `TESTING.md`, `USER_GUIDE.md`, `ROADMAP.md`,
@@ -167,17 +190,22 @@ evidências e dossiês.
   grupos abaixo de k são suprimidos.
 - IPCA pode ter revisões do IBGE; a série local guarda hash e data de obtenção, mas não um histórico
   de versões (evolução planejada no `DATA_MODEL` §17.2).
+- Dossiê PDF e exportação Excel dependem de `reportlab`/`openpyxl`, ainda não autorizados;
+  HTML/CSV funcionam sem dependência.
+- Documentos de investigação são metadados; o módulo não copia o arquivo nem valida seu conteúdo
+  além do SHA informado.
 
 ## Testes e qualidade
 
-- `pytest tests`: **374 passando**; `ruff check src tests` limpo.
+- `pytest tests`: **393 passando**; `ruff check src tests` limpo.
 - Cobertura: ingestão, ETL (T01–T33), API de metadados, analítica (resumo a perfil), comparação,
-  timeline, IPCA (parsing/fator/armazenamento/fallback), configurações versionadas, recuperação de
-  sessão DuckDB, base/health e guardas do frontend (offline e montagem estática).
+  timeline, IPCA (parsing/fator/armazenamento/fallback), configurações versionadas, investigações
+  (CRUD, evidências, revalidação, impacto, dossiê), recuperação de sessão DuckDB, base/health e
+  guardas do frontend (offline e montagem estática).
 - Navegador: validação local em `#/comparacoes` e `#/distribuicao` (editor), sem erros de console;
   o CSS define breakpoints em 700/400 px, mas **não houve teste automatizado de viewport**.
   **Sem suíte Playwright versionada.**
 
 ## Decisões recentes
 
-- `docs/DECISION_LOG.md`: D001–D064.
+- `docs/DECISION_LOG.md`: D001–D067.

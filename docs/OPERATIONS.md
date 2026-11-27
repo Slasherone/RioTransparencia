@@ -198,7 +198,23 @@ externa.
 - Respostas **não** incluem dados pessoais; rota detalhada de registros exigirá
   decisão explícita e ação do usuário (D023/D047).
 
-## 8. Privacidade operacional
+## 8. Investigações e dossiês
+
+- As investigações ficam em `data/operacional.sqlite3` (tabelas `investigacoes`,
+  `investigacao_evidencias`, `investigacao_comentarios`, `investigacao_documentos`,
+  `investigacao_historico`). O backup do SQLite já cobre todo o módulo.
+- Evidência é referência: competência, SHA-256 do arquivo, `source_line`, build,
+  critério, resultado e valor opcional. Não copie a linha da folha para o texto da
+  investigação sem necessidade.
+- Quando o arquivo publicado muda, a evidência fica `alterado`/`ausente` até que o
+  operador use “Revalidar”. A conclusão anterior **não** é sobrescrita.
+- Dossiê: `GET /api/investigacoes/{id}/dossie?formato=html|csv` (download local).
+  PDF exige `reportlab`, que **não** está instalado; a rota responde 503 explicativo
+  e a interface desabilita o botão até autorização/instalação.
+- Documentos referenciados devem ficar em `data/reports/` ou `data/documents/`;
+  caminhos absolutos, `..`, `docs/` e `data/raw/` são recusados.
+
+## 9. Privacidade operacional
 
 - Os CSVs contêm nomes, matrículas e valores: são dados pessoais.
 - Nada de `data/` vai para o Git, para a nuvem ou para serviços externos.

@@ -126,6 +126,12 @@ const ROUTES = {
     beta: true,
     load: () => import('./views/comparacoes.js'),
   },
+  investigacoes: {
+    label: 'Investigações',
+    group: 'Investigação',
+    icon: 'shield',
+    load: () => import('./views/investigacoes.js'),
+  },
   metodologia: {
     label: 'Metodologia',
     group: 'Referência',
@@ -151,6 +157,7 @@ const NAV_GROUPS = [
     ],
   },
   { label: 'Indivíduo', items: ['perfil', 'comparacoes'] },
+  { label: 'Investigação', items: ['investigacoes'] },
   { label: 'Referência', items: ['metodologia'] },
 ];
 

@@ -101,6 +101,11 @@ class Settings(BaseSettings):
         return self.data_dir / "reports"
 
     @property
+    def documents_dir(self) -> Path:
+        """Documentos locais referenciados por investigações (metadados)."""
+        return self.data_dir / "documents"
+
+    @property
     def db_path(self) -> Path:
         """Banco operacional SQLite (metadados; nunca o armazenamento analítico)."""
         return self.data_dir / self.db_name
@@ -115,6 +120,7 @@ class Settings(BaseSettings):
             self.logs_dir,
             self.backups_dir,
             self.reports_dir,
+            self.documents_dir,
             self.staging_dir,
             self.fact_dir,
             self.parquet_meta_dir,

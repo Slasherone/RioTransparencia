@@ -192,6 +192,54 @@ export const api = {
   getConfigFaixas: () => request('/configuracoes/faixas'),
   putConfigFaixas: ({ faixas }) =>
     request('/configuracoes/faixas', { method: 'PUT', body: { faixas } }),
+
+  // Fase 7 — investigações persistentes, evidências e revalidação.
+  // Conteúdo é trabalho humano local: nunca é registrado em console nem
+  // colocado na URL/armazenamento do navegador.
+  getInvestigacoes: ({ status, prioridade, categoria, busca, limit = 50, offset = 0 } = {}) =>
+    request('/investigacoes', { params: { status, prioridade, categoria, busca, limit, offset } }),
+  getInvestigacao: (id) => request(`/investigacoes/${encodeURIComponent(id)}`),
+  criarInvestigacao: (dados) =>
+    request('/investigacoes', { method: 'POST', body: dados }),
+  atualizarInvestigacao: (id, dados, { autor = null } = {}) =>
+    request(`/investigacoes/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      params: { autor },
+      body: dados,
+    }),
+  comentarInvestigacao: (id, { texto, autor = null }) =>
+    request(`/investigacoes/${encodeURIComponent(id)}/comentarios`, {
+      method: 'POST',
+      body: { texto, autor },
+    }),
+  adicionarEvidencia: (id, dados, { autor = null } = {}) =>
+    request(`/investigacoes/${encodeURIComponent(id)}/evidencias`, {
+      method: 'POST',
+      params: { autor },
+      body: dados,
+    }),
+  revalidarEvidencia: (id, evidenciaId, { autor = null } = {}) =>
+    request(
+      `/investigacoes/${encodeURIComponent(id)}/evidencias/${encodeURIComponent(evidenciaId)}/revalidar`,
+      { method: 'POST', params: { autor } },
+    ),
+  adicionarDocumento: (id, dados) =>
+    request(`/investigacoes/${encodeURIComponent(id)}/documentos`, {
+      method: 'POST',
+      body: dados,
+    }),
+  getImpactosInvestigacoes: () => request('/investigacoes/impactos'),
+  getInvestigacaoShaAtual: (competencia) =>
+    request('/investigacoes/sha-atual', { params: { competencia } }),
 };
+
+/**
+ * URL direta de exportação do dossiê (download pelo navegador).
+ * Usa apenas o ID interno; título e assunto nunca entram na URL.
+ */
+export function investigacaoDossieHref(id, formato = 'html') {
+  const params = new URLSearchParams({ formato });
+  return `${BASE}/api/investigacoes/${encodeURIComponent(id)}/dossie?${params.toString()}`;
+}
 
 export const API_TIMEOUT = DEFAULT_TIMEOUT;

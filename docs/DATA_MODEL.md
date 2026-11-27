@@ -675,6 +675,27 @@ Contagens que **nunca** podem ser rotuladas como "pessoas":
 
 ---
 
+## 13.1 Investigações (SQLite operacional)
+
+O trabalho humano da Fase 7 vive no SQLite operacional, nunca no Parquet:
+
+| Tabela | Conteúdo | Observação |
+| --- | --- | --- |
+| `investigacoes` | título, assunto, categoria, prioridade, status, responsável, observações, conclusões, timestamps | sem exclusão automática; `arquivada` é status |
+| `investigacao_evidencias` | competência, `arquivo_sha256`, `source_line`, `etl_run_id`, critério, resultado, valor opcional, base, `revalidado_sha256` | referência, não cópia da linha |
+| `investigacao_comentarios` | autor, texto, data | histórico de trabalho |
+| `investigacao_documentos` | título, caminho relativo (`data/reports/` ou `data/documents/`), SHA opcional, descrição | metadados; documento não é copiado |
+| `investigacao_historico` | campo, valor anterior/novo, autor, detalhe, data | criação, mudanças, comentários, evidências, revalidações |
+
+`revalidado_sha256` é comparado ao build publicado atual (`etl_competencia`; fallback
+`files`). Status possíveis: `ok`, `alterado`, `ausente`, `sem_referencia`, `indisponivel`
+(quando as tabelas de ingestão/ETL não existem). `revalidado_em` é preenchido na criação como
+“SHA vigente no registro”; a revalidação explícita atualiza esse par e registra histórico.
+A revalidação não altera conclusões. O dossiê HTML/CSV usa apenas a biblioteca padrão; PDF é
+opcional via `reportlab` (D067).
+
+---
+
 ## 14. Linhagem
 
 ### 14.1 Cadeia completa
@@ -689,7 +710,7 @@ URL da fonte
             → view/consulta (indicador@versao + parâmetros)
               → resposta da API (envelope `meta`)
                 → gráfico / tabela / exportação / dossiê
-                  → evidência de investigação (snapshot em SQLite)
+                  → evidência de investigação (referência SHA/linha em SQLite)
 ```
 
 ### 14.2 Onde cada metadado vive
