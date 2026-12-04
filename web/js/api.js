@@ -269,6 +269,16 @@ export const api = {
     }),
   getCentral: ({ competencia } = {}) =>
     request('/monitoramento/central', { params: { competencia } }),
+
+  // Fase 8 — qualidade completa, auditoria ETL, dicionário, linhagem e
+  // registro versionado de indicadores. Tudo metadado/agregado.
+  getEtlAuditoria: ({ limit = 50, offset = 0 } = {}) =>
+    request('/etl/auditoria', { params: { limit, offset } }),
+  getEtlRun: (runId) => request(`/etl/auditoria/${encodeURIComponent(runId)}`),
+  getDicionario: () => request('/dicionario'),
+  getLinhagem: ({ competencia }) => request('/linhagem', { params: { competencia } }),
+  getIndicadores: () => request('/indicadores'),
+  getIndicador: (id) => request(`/indicadores/${encodeURIComponent(id)}`),
 };
 
 /**

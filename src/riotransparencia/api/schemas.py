@@ -14,6 +14,8 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
+from riotransparencia.api.schemas_qualidade import ColunaQualidade, IndicadorAvaliado
+
 Origem = Literal["catalogo", "backfill", "desconhecida"]
 
 
@@ -218,12 +220,19 @@ class QualidadeGlobal(_Modelo):
 
 
 class QualidadeResponse(_Modelo):
-    """Resposta de ``GET /api/qualidade``."""
+    """Resposta de ``GET /api/qualidade``.
+
+    A partir da Fase 8 inclui o registro avaliado de indicadores de qualidade e
+    a visão por coluna. Os campos anteriores permanecem inalterados para não
+    quebrar consumidores existentes.
+    """
 
     resumo_global: QualidadeGlobal
     missing_por_coluna: list[MissingColunaGlobal] = Field(default_factory=list)
     competencias: list[QualidadeCompetencia] = Field(default_factory=list)
     competencias_sem_inspecao: list[str] = Field(default_factory=list)
+    indicadores: list[IndicadorAvaliado] = Field(default_factory=list)
+    colunas: list[ColunaQualidade] = Field(default_factory=list)
     avisos: list[str] = Field(default_factory=list)
 
 

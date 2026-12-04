@@ -1,0 +1,115 @@
+# SECURITY.md — Segurança, privacidade e operação local
+
+> Atualizado em 2026-12-04. O Rio Transparência é uma aplicação **local**, de
+> usuário único, que processa dados pessoais públicos da folha de pagamento.
+> A regra central é: **nenhum dado pessoal sai desta máquina**.
+
+## 1. Modelo de ameaça
+
+| Ativo | Risco | Controle |
+| --- | --- | --- |
+| CSVs brutos | alteração/corrupção | `data/raw/` imutável; versionamento por SHA-256 |
+| Linhas da folha (nome, matrícula, valores) | vazamento por log, URL, storage, API ou LLM externa | rotas agregadas; `no-store`; sem access log; sem storage de matrícula; Copilot local-only |
+| Banco operacional | escrita indevida | SQLite separado do analítico; leitura `mode=ro` nas rotas de metadados |
+| Investigações e evidências | perda ou alteração silenciosa | histórico, revalidação explícita, conclusões nunca sobrescritas |
+| Backups | exposição | armazenados em `data/backups/`, fora do Git, com permissão local |
+
+O sistema não é multiusuário e não deve ser exposto à internet. O bind padrão é
+`127.0.0.1:8000`.
+
+## 2. Privacidade por camada
+
+### 2.1 Dados pessoais
+
+São dados pessoais: nome, matrícula, remuneração individual, vínculo
+observado, contracheque, identificadores e qualquer combinação reidentificável.
+
+Regras:
+
+- nunca aparecem em rotas agregadas, logs, URL, `localStorage` ou
+  `sessionStorage`;
+- portas detalhadas (ranking, perfil, comparação, timeline, anomalias com
+  registros) só são alcançáveis por ação explícita do usuário local;
+- o backend sobe com `--no-access-log` para não gravar matrícula de query
+  string no stdout;
+- respostas detalhadas usam `Cache-Control: no-store`.
+
+### 2.2 Dicionário, qualidade, ETL e linhagem
+
+Essas rotas expõem apenas metadados: nomes de campos, contagens, taxas, hashes,
+caminhos relativos e versões. Nenhum valor de célula é retornado.
+
+### 2.3 Investigações
+
+Evidências são **referências** (competência, SHA-256, `source_line`, build,
+critério, resultado), não cópias de linha. O dossiê inclui os metadados e o
+histórico; a conclusão é humana.
+
+## 3. API
+
+- Prefixo `/api`; CORS restrito a `localhost`/`127.0.0.1` na porta configurada.
+- Erros no formato problem details (`tipo`, `titulo`, `detalhe`, `campo`,
+  `correlation_id`).
+- Rotas de metadados leem SQLite em `mode=ro` com `PRAGMA query_only`.
+- Nenhuma rota aceita SQL arbitrário.
+- Limites de paginação e validação Pydantic em requests.
+- Dependências opcionais (PDF/XLSX) falham com 503, nunca com resultado
+  parcial.
+
+## 4. Frontend
+
+- Estático, servido pelo FastAPI; bibliotecas vendorizadas (ECharts,
+  Tabulator), sem CDN.
+- `robots.txt` + `noindex`.
+- Nenhuma requisição externa; guarda automatizada em `tests/test_web_static.py`.
+- Conteúdo humano (investigações, favoritos) não é persistido no navegador.
+
+## 5. Rio Copilot (Fase 9)
+
+Regras obrigatórias:
+
+- **local-only por padrão**: endpoint OpenAI-compatible local (Ollama,
+  LM Studio ou equivalente);
+- desligado por padrão; o sistema funciona 100% sem IA;
+- a IA não calcula valores financeiros: o backend calcula e entrega o
+  resultado por ferramentas controladas;
+- sem SQL arbitrário, sem ferramentas de escrita, sem acesso a modo detalhado;
+- nenhuma linha individual, nome ou matrícula no contexto do modelo;
+- resposta sempre cita filtros, competência, conjunto, versão e limitações;
+- timeout, limite de iterações e de tokens.
+
+## 6. Logs e auditoria
+
+- Logs em `data/logs/`, rotativos.
+- O CLI envia logs para stdout (D009) para não quebrar o Agendador do Windows.
+- Não registrar valores de linha, nomes ou matrículas.
+- A auditoria do ETL fica no SQLite (`etl_runs`, `etl_competencia`), não em
+  log de texto.
+- Ações humanas em investigações geram histórico (`investigacao_historico`).
+
+## 7. Backups e restauração
+
+- `data/backups/` fora do Git.
+- Backups devem incluir: SQLite operacional, metadados, configurações e
+  relatórios/documentos referenciados. O bruto é imutável e pode ser
+  revalidado por SHA.
+- Restauração sempre em diretório temporário primeiro; nunca sobrescrever
+  `data/raw/` sem confirmação.
+- Ver `docs/OPERATIONS.md` para o procedimento.
+
+## 8. Dependências e rede
+
+- Rede a partir do código: apenas domínios oficiais da fonte
+  (`jeap.rio.rj.gov.br`, `contrachequedoc.rio.gov.br`) e a fonte oficial do
+  IPCA (SIDRA/IBGE).
+- Nenhum dado do projeto é enviado a serviços externos.
+- Credenciais não ficam no código; configuração via `RIO_*`/`.env` local.
+- Dependências opcionais autorizadas: `reportlab` (PDF), `openpyxl` (XLSX).
+
+## 9. Limitações conhecidas
+
+- O histórico de rede do navegador local pode ver a requisição de uma porta
+  detalhada, mesmo com `no-store`.
+- Se o usuário copiar um dossiê para fora da máquina, a proteção deixa de ser
+  técnica e passa a ser responsabilidade do usuário.
+- O sistema não implementa autenticação; é de usuário único local. Não expor.

@@ -49,6 +49,12 @@ const ROUTES = {
     icon: 'shield',
     load: () => import('./views/qualidade.js'),
   },
+  etl: {
+    label: 'Auditoria ETL',
+    group: 'Panorama da base',
+    icon: 'activity',
+    load: () => import('./views/etl.js'),
+  },
   remuneracoes: {
     label: 'Remunerações',
     group: 'Análise',
@@ -150,10 +156,28 @@ const ROUTES = {
     icon: 'book',
     load: () => import('./views/metodologia.js'),
   },
+  indicadores: {
+    label: 'Indicadores',
+    group: 'Referência',
+    icon: 'book',
+    load: () => import('./views/indicadores.js'),
+  },
+  dicionario: {
+    label: 'Dicionário de dados',
+    group: 'Referência',
+    icon: 'layers',
+    load: () => import('./views/dicionario.js'),
+  },
+  linhagem: {
+    label: 'Linhagem',
+    group: 'Referência',
+    icon: 'layers',
+    load: () => import('./views/linhagem.js'),
+  },
 };
 
 const NAV_GROUPS = [
-  { label: 'Panorama da base', items: ['visao-geral', 'competencias', 'atualizacoes', 'qualidade'] },
+  { label: 'Panorama da base', items: ['visao-geral', 'competencias', 'atualizacoes', 'qualidade', 'etl'] },
   {
     label: 'Análise',
     items: [
@@ -170,7 +194,7 @@ const NAV_GROUPS = [
   },
   { label: 'Indivíduo', items: ['perfil', 'comparacoes'] },
   { label: 'Investigação', items: ['monitoramento', 'central', 'investigacoes'] },
-  { label: 'Referência', items: ['metodologia'] },
+  { label: 'Referência', items: ['metodologia', 'indicadores', 'dicionario', 'linhagem'] },
 ];
 
 const main = document.getElementById('main');

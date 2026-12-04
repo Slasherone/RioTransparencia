@@ -8,9 +8,12 @@ from fastapi import Request
 
 from riotransparencia.api.services.analytics import AnalyticsService
 from riotransparencia.api.services.configuracoes import ConfiguracoesService
+from riotransparencia.api.services.etl_audit import EtlAuditoriaService
 from riotransparencia.api.services.investigacoes import InvestigacoesService
+from riotransparencia.api.services.linhagem import LinhagemService
 from riotransparencia.api.services.metadata import MetadataService
 from riotransparencia.api.services.monitoramento import MonitoramentoService
+from riotransparencia.api.services.qualidade import QualidadeService
 
 
 def get_metadata_service(request: Request) -> MetadataService:
@@ -36,3 +39,18 @@ def get_investigacoes_service(request: Request) -> InvestigacoesService:
 def get_monitoramento_service(request: Request) -> MonitoramentoService:
     """Serviço de monitoramento/alertas/Central (SQLite + analytics local)."""
     return cast(MonitoramentoService, request.app.state.monitoramento_service)
+
+
+def get_qualidade_service(request: Request) -> QualidadeService:
+    """Serviço de qualidade completa (inspeções + metadados + DuckDB)."""
+    return cast(QualidadeService, request.app.state.qualidade_service)
+
+
+def get_etl_auditoria_service(request: Request) -> EtlAuditoriaService:
+    """Serviço de auditoria do ETL (SQLite + ponteiro publicado)."""
+    return cast(EtlAuditoriaService, request.app.state.etl_auditoria_service)
+
+
+def get_linhagem_service(request: Request) -> LinhagemService:
+    """Serviço de linhagem por competência."""
+    return cast(LinhagemService, request.app.state.linhagem_service)

@@ -47,5 +47,23 @@ data/                   # dados locais (fora do Git)
 - `docs/REFERENCIAS_EXTERNAS.md` — dicionário ausente, teto constitucional, série do IPCA.
 - `docs/ARCHITECTURE.md` — arquitetura de dados e software.
 - `docs/DATA_MODEL.md` — modelo conceitual e físico do armazenamento analítico.
+- `docs/ETL.md` — pipeline, artefatos, idempotência, auditoria e diagnóstico.
+- `docs/DATA_DICTIONARY.md` — dicionário de dados versionado (fonte, staging, fato e semântico).
+- `docs/METHODOLOGY.md` — metodologia dos indicadores analíticos e de qualidade.
+- `docs/SECURITY.md` — privacidade, segurança local, logs, backups e limites.
+- `docs/TESTING.md` — estratégia e execução de testes.
+- `docs/USER_GUIDE.md` — guia de uso das telas e filtros.
+- `docs/ROADMAP.md` — fases concluídas, próximas e backlog.
 - `docs/DECISION_LOG.md` — decisões técnicas registradas.
+- `CHANGELOG.md` — histórico de marcos internos.
 - `PROJECT_STATUS.md` — progresso e pendências.
+
+## Rotas novas da Fase 8
+
+- `GET /api/indicadores` e `GET /api/indicadores/{id}` — registro versionado de indicadores.
+- `GET /api/qualidade` — indicadores de qualidade e visão por coluna (além do resumo anterior).
+- `GET /api/etl/auditoria` e `GET /api/etl/auditoria/{run_id}` — auditoria do ETL.
+- `GET /api/dicionario` — dicionário de dados versionado.
+- `GET /api/linhagem?competencia=AAAAMM` — cadeia fonte → publicação.
+
+Telas correspondentes: `#/etl`, `#/indicadores`, `#/dicionario` e `#/linhagem`.

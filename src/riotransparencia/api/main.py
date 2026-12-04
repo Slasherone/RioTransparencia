@@ -16,15 +16,22 @@ from riotransparencia.api.routers import (
     atualizacoes,
     competencias,
     configuracoes,
+    dicionario,
+    etl,
+    indicadores,
     investigacoes,
+    linhagem,
     monitoramento,
     qualidade,
 )
 from riotransparencia.api.services.analytics import AnalyticsService
 from riotransparencia.api.services.configuracoes import ConfiguracoesService
+from riotransparencia.api.services.etl_audit import EtlAuditoriaService
 from riotransparencia.api.services.investigacoes import InvestigacoesService
+from riotransparencia.api.services.linhagem import LinhagemService
 from riotransparencia.api.services.metadata import MetadataService
 from riotransparencia.api.services.monitoramento import MonitoramentoService
+from riotransparencia.api.services.qualidade import QualidadeService
 from riotransparencia.core.config import Settings, get_settings
 from riotransparencia.core.logging import setup_logging
 
@@ -58,6 +65,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     monitoramento_service = MonitoramentoService(
         settings, analytics_service, service
     )
+    qualidade_service = QualidadeService(settings, service)
+    etl_auditoria_service = EtlAuditoriaService(settings)
+    linhagem_service = LinhagemService(settings)
 
     app = FastAPI(title=APP_NAME, version=APP_VERSION)
     app.state.metadata_service = service
@@ -65,6 +75,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.configuracoes_service = configuracoes_service
     app.state.investigacoes_service = investigacoes_service
     app.state.monitoramento_service = monitoramento_service
+    app.state.qualidade_service = qualidade_service
+    app.state.etl_auditoria_service = etl_auditoria_service
+    app.state.linhagem_service = linhagem_service
     app.state.settings = settings
     app.add_middleware(
         CORSMiddleware,
@@ -114,6 +127,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(configuracoes.router, prefix="/api")
     app.include_router(investigacoes.router, prefix="/api")
     app.include_router(monitoramento.router, prefix="/api")
+    app.include_router(etl.router, prefix="/api")
+    app.include_router(dicionario.router, prefix="/api")
+    app.include_router(linhagem.router, prefix="/api")
+    app.include_router(indicadores.router, prefix="/api")
 
     # Frontend estático servido pela própria API (mesma origem, sem CORS).
     # O mount fica por último para que /api/* sempre tenha precedência.

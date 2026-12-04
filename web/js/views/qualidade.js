@@ -10,6 +10,22 @@ import {
 import { competenciaLabel, debounce, escapeHtml, nInt, pct } from '../utils.js';
 import { baseTableOptions, destroyTable, keyboardRows } from '../components/tables.js';
 
+function statusIndicador(status) {
+  const mapa = {
+    avaliado: ['ok', 'Avaliado'],
+    parcial: ['warn', 'Parcial'],
+    nao_avaliavel: ['neutral', 'Não avaliável'],
+  };
+  const [variant, label] = mapa[status] ?? ['neutral', status ?? '—'];
+  return `<span class="badge badge-${variant}">${escapeHtml(label)}</span>`;
+}
+
+function indicadorValor(item) {
+  if (item.taxa !== null && item.taxa !== undefined) return pct(item.taxa, 2);
+  if (item.contagem !== null && item.contagem !== undefined) return nInt(item.contagem);
+  return '—';
+}
+
 export function render(ctx) {
   const { el } = ctx;
   el.innerHTML = pageHeader({
@@ -41,6 +57,8 @@ export function render(ctx) {
       const missing = Array.isArray(response?.missing_por_coluna) ? response.missing_por_coluna : [];
       const semInspecao = Array.isArray(response?.competencias_sem_inspecao) ? response.competencias_sem_inspecao : [];
       const avisos = Array.isArray(response?.avisos) ? response.avisos : [];
+      const indicadores = Array.isArray(response?.indicadores) ? response.indicadores : [];
+      const colunas = Array.isArray(response?.colunas) ? response.colunas : [];
       const checksFalhos = Object.entries(resumo.checks_falhos_total ?? {});
       const semMissing = missing.every((item) => Number(item.missing_total ?? 0) === 0);
 
@@ -88,6 +106,37 @@ export function render(ctx) {
           ${icon('info', 'icon icon-sm')}
           <span><strong>Leitura correta:</strong> "integrity_ok" valida o arquivo (linhas físicas, colunas, encoding, truncamento e hash). Duplicidades e valores ausentes descrevem o conteúdo. Nenhum registro foi removido: duplicidades são marcadas, não descartadas.</span>
         </div>
+
+        <section class="panel" style="margin-top:14px">
+          <div class="panel-head">
+            <div class="panel-title">${icon('shield', 'icon icon-sm')} Indicadores de qualidade
+              <span class="panel-sub">fórmula e limitação declaradas no registro</span>
+            </div>
+            <a class="btn btn-ghost btn-sm" href="${routeHref('indicadores')}" data-nav>${icon('book', 'icon icon-sm')} Registro</a>
+          </div>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th scope="col">Indicador</th>
+                  <th scope="col">Status</th>
+                  <th scope="col" class="num">Valor</th>
+                  <th scope="col">Detalhe</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${indicadores.map((item) => `<tr>
+                  <td><span class="mono strong">${escapeHtml(item.id)}</span><span class="cell-sub">${escapeHtml(item.titulo)}</span></td>
+                  <td>${statusIndicador(item.status)}</td>
+                  <td class="num">${indicadorValor(item)}</td>
+                  <td><span class="analytics-note">${escapeHtml(item.detalhe ?? '—')}</span></td>
+                </tr>`).join('')}
+              </tbody>
+            </table>
+            ${!indicadores.length ? '<div class="table-empty">A API não retornou indicadores de qualidade.</div>' : ''}
+          </div>
+          <div class="panel-foot"><span>${icon('info', 'icon icon-xs')} Nenhum indicador produz nota arbitrária; status e limitações são explícitos.</span></div>
+        </section>
 
         <div class="grid grid-main-side" style="margin-top:14px">
           <section class="panel">
@@ -161,6 +210,40 @@ export function render(ctx) {
           <div class="panel-foot">
             <span>${semMissing ? 'Nenhum valor ausente nas colunas inspecionadas.' : 'Há colunas com valores ausentes; nenhum preenchimento é inferido.'}</span>
             <span class="mono">GET /api/qualidade</span>
+          </div>
+        </section>
+
+        <section class="panel" style="margin-top:14px">
+          <div class="panel-head">
+            <div class="panel-title">${icon('layers', 'icon icon-sm')} Qualidade por coluna
+              <span class="panel-sub">completude e unicidade agregadas</span>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th scope="col">Campo</th>
+                  <th scope="col">Tipo inferido</th>
+                  <th scope="col" class="num">Completude</th>
+                  <th scope="col" class="num">Unicidade média</th>
+                  <th scope="col">Padrão dominante</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${colunas.map((item) => `<tr>
+                  <td class="mono strong">${escapeHtml(item.campo)}</td>
+                  <td class="mono">${escapeHtml(item.tipo_inferido ?? '—')}</td>
+                  <td class="num">${pct(item.completude, 2)}</td>
+                  <td class="num">${pct(item.unicidade_media, 2)}</td>
+                  <td>${escapeHtml(item.padrao_dominante ?? '—')}</td>
+                </tr>`).join('')}
+              </tbody>
+            </table>
+            ${!colunas.length ? '<div class="table-empty">A API não retornou a visão por coluna.</div>' : ''}
+          </div>
+          <div class="panel-foot">
+            <span>${icon('info', 'icon icon-xs')} Completude e unicidade são metadados agregados; nenhum valor de célula é exposto.</span>
           </div>
         </section>`;
 

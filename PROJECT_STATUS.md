@@ -1,17 +1,17 @@
 # PROJECT_STATUS
 
-Atualizado em: 2026-11-26
+Atualizado em: 2026-12-04
 
 ## Fase atual
 
-**Fases 1–7 concluídas** (diagnóstico, coleta, ETL, API, frontend, inteligência analítica,
-investigações persistentes e monitoramento/Central). A Fase 7 entregou investigações com
-evidências/revalidação/dossiê e monitoramento da fonte, institucional, favoritos, regras,
-alertas e Central de Inteligência.
+**Fases 1–8 concluídas.** A Fase 8 entregou o registro versionado de indicadores, os
+indicadores completos de qualidade, a auditoria do ETL na UI, o dicionário de dados
+interativo, a linhagem navegável e os documentos `METHODOLOGY`, `DATA_DICTIONARY`, `ETL`,
+`SECURITY`, `TESTING`, `USER_GUIDE`, `ROADMAP` e `CHANGELOG`.
 
-**Próximo:** Fase 8 — qualidade completa, dicionário interativo, linhagem, documentos
-(`METHODOLOGY`, `DATA_DICTIONARY`, `ETL`, `SECURITY`, `TESTING`, `USER_GUIDE`, `ROADMAP`,
-`CHANGELOG`). Depois: Rio Copilot (Fase 9) e finalização/exportações gerais (Fase 10).
+**Próximo:** Fase 9 — Rio Copilot local (OpenAI-compatible, ferramentas controladas, modo
+agregado). Depois: Fase 10 — exportações/relatórios gerais, backups/restauração, Playwright,
+GC, agendamento pronto/documentado e refatoração controlada.
 
 ## Concluído
 
@@ -169,9 +169,34 @@ alertas e Central de Inteligência.
       sem erro de console; 19 achados na Central; “Criar investigação” abriu o drawer com título
       pré-preenchido; `localStorage` vazio e URL sem matrícula.
 
+### Fase 8 — Qualidade, dicionário, linhagem e documentação
+- [x] **Registro versionado de indicadores:** `analytics/indicators.py` (22 indicadores,
+  `id@versao`, nível, categoria, fórmula, conjunto, política de duplicidade, IPCA e
+  limitações); `GET /api/indicadores`, `GET /api/indicadores/{id}` e tela `#/indicadores`.
+- [x] **Qualidade completa:** `QualidadeService` avalia integridade, completude, unicidade,
+  consistência contábil, atualidade, estabilidade de schema e cobertura histórica, além da
+  visão por coluna. `GET /api/qualidade` mantém os campos anteriores e adiciona
+  `indicadores`/`colunas`; tela `#/qualidade` atualizada.
+- [x] **Auditoria do ETL:** `GET /api/etl/auditoria`, `GET /api/etl/auditoria/{run_id}` e
+  tela `#/etl`; lê `etl_runs`/`etl_competencia` e confere o ponteiro publicado (70/70
+  consistentes na base real). Somente leitura, não dispara ETL.
+- [x] **Dicionário de dados:** `GET /api/dicionario` (33 campos, quatro camadas) e tela
+  `#/dicionario`, com tipo, origem, transformações, limitações e marcação de sensibilidade.
+- [x] **Linhagem navegável:** `GET /api/linhagem?competencia=AAAAMM` e tela `#/linhagem`;
+  cadeia fonte → bruto → inspeção → staging → build → publicação → SQLite, com caminhos
+  relativos e conferência de divergência.
+- [x] **Documentos:** `docs/METHODOLOGY.md`, `docs/DATA_DICTIONARY.md`, `docs/ETL.md`,
+  `docs/SECURITY.md`, `docs/TESTING.md`, `docs/USER_GUIDE.md`, `docs/ROADMAP.md` e
+  `CHANGELOG.md`; README atualizado.
+- [x] **Testes:** 8 novos testes em `tests/test_qualidade_fase8.py` (qualidade, privacidade,
+  auditoria, dicionário, linhagem e registro); suíte total em **414 passando**; `ruff` limpo.
+- [x] **Validação local:** smoke test com a base real confirmou 7 indicadores de qualidade,
+  22 indicadores no registro, 33 campos no dicionário, 7/7 etapas de linhagem presentes e
+  70/70 publicações consistentes no run real.
+
 ## Em andamento
 
-- Nada em execução. Próximo bloco: **Fase 8** — qualidade/documentação/dicionário/linhagem.
+- Nada em execução. Próximo bloco: **Fase 9** — Rio Copilot local.
 
 ## Fatos medidos (evidência em `docs/DATA_SOURCES.md` §5–6)
 
@@ -189,13 +214,12 @@ alertas e Central de Inteligência.
 
 ## Pendências
 
-- **Fase 8:** indicadores completos de qualidade, auditoria do ETL na UI, dicionário interativo,
-  registro versionado de indicadores, linhagem navegável e documentos `METHODOLOGY.md`,
-  `DATA_DICTIONARY.md`, `ETL.md`, `SECURITY.md`, `TESTING.md`, `USER_GUIDE.md`, `ROADMAP.md`,
-  `CHANGELOG.md`.
 - **Fase 9:** Rio Copilot local (OpenAI-compatible, ferramentas controladas, modo agregado).
+  Implementação e testes mock previstos; validação com modelo real fica pendente de runtime
+  local (Ollama/LM Studio), conforme decisão 3c.
 - **Fase 10:** exportações CSV/Excel/PDF, relatórios, backups automatizados, suíte Playwright,
-  agendamento, GC de builds/staging e refatoração do serviço analítico (~135 KB).
+  agendamento pronto/documentado, GC de builds/staging e refatoração controlada do serviço
+  analítico (~135 KB).
 - **Fase 6 (restos):** `v_tipo_folha_catalogo`; associação de possíveis vínculos por nome com
   confiança; composição por rubrica (indisponível na fonte); natureza das parcelas do teto
   (inconclusiva por desenho).
@@ -221,15 +245,17 @@ alertas e Central de Inteligência.
 
 ## Testes e qualidade
 
-- `pytest tests`: **403 passando**; `ruff check src tests` limpo.
+- `pytest tests`: **414 passando**; `ruff check src tests` limpo.
 - Cobertura: ingestão, ETL (T01–T33), API de metadados, analítica (resumo a perfil), comparação,
   timeline, IPCA (parsing/fator/armazenamento/fallback), configurações versionadas, investigações
-  (CRUD, evidências, revalidação, impacto, dossiê), recuperação de sessão DuckDB, base/health e
-  guardas do frontend (offline e montagem estática).
-- Navegador: validação local em `#/comparacoes` e `#/distribuicao` (editor), sem erros de console;
-  o CSS define breakpoints em 700/400 px, mas **não houve teste automatizado de viewport**.
-  **Sem suíte Playwright versionada.**
+  (CRUD, evidências, revalidação, impacto, dossiê), recuperação de sessão DuckDB, base/health,
+  qualidade completa, auditoria ETL, dicionário, linhagem, registro de indicadores e guardas do
+  frontend (offline e montagem estática).
+- Navegador: validação local em `#/comparacoes`, `#/distribuicao`, `#/monitoramento` e
+  `#/central`; as novas telas `#/etl`, `#/indicadores`, `#/dicionario` e `#/linhagem` foram
+  validadas por parse de módulo e smoke test de API. **A validação visual/E2E automatizada
+  entra na Fase 10 (Playwright).**
 
 ## Decisões recentes
 
-- `docs/DECISION_LOG.md`: D001–D070.
+- `docs/DECISION_LOG.md`: D001–D075.

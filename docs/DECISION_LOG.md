@@ -377,6 +377,43 @@ traz critério, valor observado, referência, confiança, limitações, hipótes
 abrir uma investigação. A Central **não** persiste conclusões nem cria investigação sozinha: a
 ação explícita do operador abre o drawer pré-preenchido. Achado não é acusação.
 
+## D071 — 2026-12-04 — Registro versionado de indicadores como fonte única
+A Fase 8 cria `analytics/indicators.py` com `IndicadorSpec` imutável (`id@versao`,
+título, nível, categoria, unidade, fórmula, conjunto, política de duplicidade,
+tratamento de IPCA, limitações, rotas). `GET /api/indicadores` expõe o registro e
+`docs/METHODOLOGY.md` é derivado dele. Motivo: a metodologia deixa de ser texto
+paralelo e passa a ser verificável no código. Mudança de fórmula/critério exige
+nova versão; não há redefinição silenciosa.
+
+## D072 — 2026-12-04 — Qualidade sem nota única e com status explícito
+`GET /api/qualidade` passa a avaliar indicadores de integridade, completude,
+unicidade, consistência contábil, atualidade, estabilidade de schema e cobertura
+histórica. Cada indicador tem status `avaliado|parcial|nao_avaliavel`, taxa ou
+contagem, referência, detalhe e limitações. Não existe score agregado arbitrário.
+`colunas` complementa a visão por coluna sem alterar `missing_por_coluna`
+(compatibilidade com consumidores anteriores).
+
+## D073 — 2026-12-04 — Auditoria do ETL é somente leitura e confere o ponteiro
+`GET /api/etl/auditoria` lê `etl_runs`/`etl_competencia` e
+`GET /api/etl/auditoria/{run_id}` compara o ponteiro publicado
+(`parquet/_meta/competencia/data.parquet`) com o registro SQLite. A rota não
+dispara ETL, não recalcula e não altera nada. Banco/tabelas/ponteiro ausentes
+viram `avisos`, nunca 500.
+
+## D074 — 2026-12-04 — Dicionário e linhagem derivados do schema real
+O dicionário (`GET /api/dicionario`) descreve fonte, staging, fato e camada
+semântica a partir do schema efetivamente usado pelo pipeline; campos sensíveis
+são marcados, mas nenhum valor é exposto. A linhagem
+(`GET /api/linhagem?competencia=AAAAMM`) resolve a cadeia física
+fonte → bruto → inspeção → staging → build → publicação → SQLite, com caminhos
+relativos a `data/`. Nenhum dos dois lê linhas da folha.
+
+## D075 — 2026-12-04 — Fase 8 mantém `/api` sem migrar para `/api/v1`
+As novas rotas (`/api/indicadores`, `/api/etl/auditoria`, `/api/dicionario`,
+`/api/linhagem`) seguem o prefixo real `/api`, como as rotas das Fases 4–7. A
+migração para `/api/v1` continua pendente (D063) e não foi antecipada para não
+quebrar o frontend atual.
+
 
 
 
