@@ -150,6 +150,12 @@ const ROUTES = {
     icon: 'shield',
     load: () => import('./views/central.js'),
   },
+  copilot: {
+    label: 'Rio Copilot',
+    group: 'Investigação',
+    icon: 'activity',
+    load: () => import('./views/copilot.js'),
+  },
   metodologia: {
     label: 'Metodologia',
     group: 'Referência',
@@ -193,7 +199,7 @@ const NAV_GROUPS = [
     ],
   },
   { label: 'Indivíduo', items: ['perfil', 'comparacoes'] },
-  { label: 'Investigação', items: ['monitoramento', 'central', 'investigacoes'] },
+  { label: 'Investigação', items: ['monitoramento', 'central', 'investigacoes', 'copilot'] },
   { label: 'Referência', items: ['metodologia', 'indicadores', 'dicionario', 'linhagem'] },
 ];
 

@@ -67,3 +67,10 @@ data/                   # dados locais (fora do Git)
 - `GET /api/linhagem?competencia=AAAAMM` — cadeia fonte → publicação.
 
 Telas correspondentes: `#/etl`, `#/indicadores`, `#/dicionario` e `#/linhagem`.
+
+## Rio Copilot (Fase 9)
+
+- `GET /api/copilot/status`, `GET/PUT /api/copilot/config`,
+  `GET /api/copilot/ferramentas` e `POST /api/copilot/chat`.
+- Tela `#/copilot`. Desligado por padrão; endpoint local por padrão; somente
+  agregados; sem SQL, escrita ou modo detalhado; conversa não persistida.

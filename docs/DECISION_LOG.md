@@ -414,6 +414,35 @@ As novas rotas (`/api/indicadores`, `/api/etl/auditoria`, `/api/dicionario`,
 migração para `/api/v1` continua pendente (D063) e não foi antecipada para não
 quebrar o frontend atual.
 
+## D076 — 2026-12-04 — Copilot local-only e desligado por padrão
+O Rio Copilot é opcional. A configuração vive no SQLite operacional
+(`configuracoes.copilot_config`, versionada) e o padrão é `ativo=false`. A URL
+base só aceita `127.0.0.1`, `localhost` ou `::1`; endpoint remoto exige
+`permitir_remoto=true` explícito, com aviso na UI. Motivo: o assistente pode
+receber agregados; o padrão deve ser estritamente local. A chave de API, quando
+usada, fica apenas no banco local e nunca é devolvida pela API.
+
+## D077 — 2026-12-04 — Ferramentas do Copilot são catálogo fechado e agregado
+O modelo só pode chamar 11 ferramentas de leitura agregada: resumo, série,
+órgãos, anomalias, teto, concentração, composição, qualidade, fonte e registro
+de indicadores. Não existem ferramentas de ranking, perfil, comparação,
+timeline ou registros individuais; não há SQL livre, escrita ou acesso ao modo
+detalhado. O backend calcula os valores; o modelo apenas interpreta. Resultados
+passam por uma rede de segurança que remove chaves de dado pessoal.
+
+## D078 — 2026-12-04 — Histórico do Copilot é limitado e não persistido
+`POST /api/copilot/chat` aceita no máximo 6 mensagens de histórico, apenas
+papéis `user`/`assistant`, com limite de caracteres. A conversa não é gravada
+no SQLite nem no navegador. Motivo: reduzir risco de vazamento e manter o
+assistente como ferramenta de consulta, não de armazenamento de conteúdo
+humano.
+
+## D079 — 2026-12-04 — Validação do Copilot com modelo real fica condicionada ao ambiente
+A implementação e os testes usam cliente mock (decisão 3c do usuário). A
+validação ponta a ponta com modelo real depende de Ollama/LM Studio ativo e
+modelo baixado; sem isso, o status permanece desligado e a aplicação funciona
+normalmente. Nenhum dado é enviado a serviços externos.
+
 
 
 

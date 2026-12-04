@@ -166,7 +166,22 @@ completo está em `#/indicadores`.
 - A fonte substitui arquivos antigos sem changelog; o SHA-256 e o
   versionamento preservam a rastreabilidade.
 
-## 7. Como Auditar
+## 7. Rio Copilot
+
+O Copilot é um assistente **opcional e local** que interpreta a pergunta e
+escolhe ferramentas de consulta agregada. O backend calcula; o modelo não
+calcula valores financeiros e não recebe dados individuais.
+
+Ferramentas disponíveis: `resumo_folha`, `serie_folha`, `orgaos_resumo`,
+`anomalias_resumo`, `teto_resumo`, `concentracao_resumo`, `composicao_resumo`,
+`qualidade_indicadores`, `fonte_status`, `listar_indicadores` e
+`obter_indicador`.
+
+Regras: endpoint local por padrão; desligado por padrão; sem SQL; sem escrita;
+sem ranking/perfil/comparação/timeline; histórico limitado; resposta cita
+competência, conjunto e limitações.
+
+## 8. Como Auditar
 
 1. `GET /api/indicadores` — registro versionado.
 2. `GET /api/qualidade` — indicadores avaliados e visão por coluna.

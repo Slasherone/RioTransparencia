@@ -14,6 +14,7 @@ from riotransparencia.api.services.linhagem import LinhagemService
 from riotransparencia.api.services.metadata import MetadataService
 from riotransparencia.api.services.monitoramento import MonitoramentoService
 from riotransparencia.api.services.qualidade import QualidadeService
+from riotransparencia.copilot.service import CopilotService
 
 
 def get_metadata_service(request: Request) -> MetadataService:
@@ -54,3 +55,8 @@ def get_etl_auditoria_service(request: Request) -> EtlAuditoriaService:
 def get_linhagem_service(request: Request) -> LinhagemService:
     """Serviço de linhagem por competência."""
     return cast(LinhagemService, request.app.state.linhagem_service)
+
+
+def get_copilot_service(request: Request) -> CopilotService:
+    """Rio Copilot local (opcional; desligado por padrão)."""
+    return cast(CopilotService, request.app.state.copilot_service)

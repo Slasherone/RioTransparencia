@@ -279,6 +279,19 @@ export const api = {
   getLinhagem: ({ competencia }) => request('/linhagem', { params: { competencia } }),
   getIndicadores: () => request('/indicadores'),
   getIndicador: (id) => request(`/indicadores/${encodeURIComponent(id)}`),
+
+  // Fase 9 — Rio Copilot local (opcional). A configuração não devolve o
+  // segredo; o chat não é persistido no navegador.
+  getCopilotStatus: () => request('/copilot/status'),
+  getCopilotConfig: () => request('/copilot/config'),
+  putCopilotConfig: (dados) => request('/copilot/config', { method: 'PUT', body: dados }),
+  copilotChat: ({ mensagem, historico = [], competencia = null, conjunto = null }) =>
+    request('/copilot/chat', {
+      method: 'POST',
+      timeout: 120_000,
+      body: { mensagem, historico, competencia, conjunto },
+    }),
+  getCopilotFerramentas: () => request('/copilot/ferramentas'),
 };
 
 /**

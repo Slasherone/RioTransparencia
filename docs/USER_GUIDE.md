@@ -79,7 +79,28 @@ conjunto, política de duplicidade e limitações.
   função ou situação funcional.
 - Ausência de registro não é desligamento.
 
-## 5. Exportações
+## 5. Rio Copilot (opcional)
+
+A tela `#/copilot` permite configurar um endpoint local compatível com OpenAI
+(Ollama, LM Studio etc.) e conversar sobre agregados.
+
+1. **Desligado por padrão.** A aplicação funciona normalmente sem ele.
+2. **Configuração:** URL base, modelo, chave opcional, timeout, temperatura,
+   tokens e iterações. O padrão é `http://127.0.0.1:11434/v1` (Ollama).
+3. **Privacidade:** apenas endpoints locais são aceitos por padrão; para usar
+   um endpoint remoto é preciso marcar a opção explícita, com aviso.
+4. **Ferramentas:** o modelo escolhe entre resumo, série, órgãos, anomalias,
+   teto, concentração, composição, qualidade, fonte e indicadores. O backend
+   calcula; o modelo só interpreta.
+5. **Sem dados individuais:** nome, matrícula e valores individuais não entram
+   no contexto. Se a pergunta exigir isso, o assistente deve recusar e indicar
+   a tela local apropriada.
+6. **Conversa:** não é persistida no navegador; o histórico enviado é limitado
+   às últimas mensagens.
+
+Se o endpoint não estiver ativo, a tela mostra o erro e não inventa resposta.
+
+## 6. Exportações
 
 - Dossiê de investigação: HTML, CSV, PDF e XLSX.
 - Exportações gerais de tabelas/análises estão previstas na Fase 10 e serão

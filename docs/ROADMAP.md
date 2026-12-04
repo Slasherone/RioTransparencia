@@ -47,11 +47,12 @@
 ## Próximo
 
 ### Fase 9 — Rio Copilot
-- [ ] Configuração local OpenAI-compatible (Ollama/LM Studio).
-- [ ] Ferramentas controladas e somente leitura.
-- [ ] Modo agregado, sem dados pessoais no contexto.
-- [ ] UI de configuração e chat.
-- [ ] Testes com servidor mock; validação real depende de runtime local.
+- [x] Configuração local OpenAI-compatible (Ollama/LM Studio).
+- [x] Ferramentas controladas e somente leitura (11 ferramentas agregadas).
+- [x] Modo agregado, sem dados pessoais no contexto.
+- [x] UI de configuração e chat (`#/copilot`).
+- [x] Testes com servidor mock.
+- [ ] Validação real com modelo local (depende de Ollama/LM Studio ativo).
 
 ### Fase 10 — Finalização
 - [ ] Exportações gerais CSV/Excel/PDF com metodologia e limitações.

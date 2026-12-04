@@ -2622,3 +2622,79 @@ table.data-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
   body { background: #fff; color: #111; }
   .panel, .kpi { box-shadow: none; border-color: #ccc; background: #fff; }
 }
+
+/* ==========================================================================
+   Rio Copilot (Fase 9)
+   ========================================================================== */
+.copilot-thread {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-height: 52vh;
+  overflow: auto;
+  padding: 4px;
+}
+.copilot-msg {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 10px 12px;
+  background: var(--surface);
+  max-width: 92%;
+}
+.copilot-user {
+  align-self: flex-end;
+  border-color: var(--accent-line);
+  background: var(--accent-soft);
+}
+.copilot-assistant {
+  align-self: flex-start;
+}
+.copilot-who {
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: .1em;
+  color: var(--text-mute);
+  margin-bottom: 4px;
+}
+.copilot-text {
+  line-height: 1.55;
+  color: var(--text);
+  word-break: break-word;
+}
+.copilot-form {
+  margin-top: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.copilot-form textarea {
+  width: 100%;
+  resize: vertical;
+  min-height: 74px;
+  background: var(--bg-soft);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  padding: 10px 12px;
+  font: inherit;
+}
+.copilot-actions {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.copilot-config {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.field-check {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+}
+@media (max-width: 700px) {
+  .copilot-msg { max-width: 100%; }
+}

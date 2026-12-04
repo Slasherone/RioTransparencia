@@ -5,6 +5,19 @@ tem release público; as entradas registram marcos internos verificáveis.
 
 ## [0.1.0] — 2026-12-04
 
+### Fase 9 — Rio Copilot local
+
+Adicionado
+- Pacote `src/riotransparencia/copilot/` com configuração local, cliente
+  OpenAI-compatible, catálogo de ferramentas e serviço de laço de ferramentas.
+- Rotas `GET /api/copilot/status`, `GET/PUT /api/copilot/config`,
+  `GET /api/copilot/ferramentas` e `POST /api/copilot/chat`.
+- Tela `#/copilot` com configuração, chat e chips das ferramentas usadas.
+- Testes em `tests/test_copilot.py` (10 testes) com cliente mock; nenhuma
+  chamada externa.
+- Guardrails: endpoint local por padrão, desligado por padrão, somente
+  agregados, sem SQL/escrita, histórico limitado, chave nunca devolvida.
+
 ### Fase 8 — Qualidade, dicionário, linhagem e documentação
 
 Adicionado

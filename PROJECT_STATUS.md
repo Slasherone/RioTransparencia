@@ -4,14 +4,15 @@ Atualizado em: 2026-12-04
 
 ## Fase atual
 
-**Fases 1–8 concluídas.** A Fase 8 entregou o registro versionado de indicadores, os
+**Fases 1–9 concluídas.** A Fase 8 entregou o registro versionado de indicadores, os
 indicadores completos de qualidade, a auditoria do ETL na UI, o dicionário de dados
 interativo, a linhagem navegável e os documentos `METHODOLOGY`, `DATA_DICTIONARY`, `ETL`,
-`SECURITY`, `TESTING`, `USER_GUIDE`, `ROADMAP` e `CHANGELOG`.
+`SECURITY`, `TESTING`, `USER_GUIDE`, `ROADMAP` e `CHANGELOG`. A Fase 9 entregou o Rio
+Copilot local (OpenAI-compatible, ferramentas controladas, modo agregado e desligado por
+padrão).
 
-**Próximo:** Fase 9 — Rio Copilot local (OpenAI-compatible, ferramentas controladas, modo
-agregado). Depois: Fase 10 — exportações/relatórios gerais, backups/restauração, Playwright,
-GC, agendamento pronto/documentado e refatoração controlada.
+**Próximo:** Fase 10 — exportações/relatórios gerais, backups/restauração, Playwright, GC,
+agendamento pronto/documentado e refatoração controlada.
 
 ## Concluído
 
@@ -194,9 +195,28 @@ GC, agendamento pronto/documentado e refatoração controlada.
   22 indicadores no registro, 33 campos no dicionário, 7/7 etapas de linhagem presentes e
   70/70 publicações consistentes no run real.
 
+### Fase 9 — Rio Copilot local
+- [x] **Pacote `copilot/`:** configuração versionada no SQLite (`copilot_config`), cliente
+  OpenAI-compatible via `httpx`, catálogo fechado de 11 ferramentas e laço com limite de
+  iterações.
+- [x] **Segurança:** endpoint local por padrão (127.0.0.1/localhost/::1); remoto exige
+  `permitir_remoto=true`; desligado por padrão; sem SQL; sem escrita; sem modo detalhado;
+  histórico limitado a 6 mensagens `user|assistant`; chave nunca devolvida pela API.
+- [x] **API:** `GET /api/copilot/status`, `GET/PUT /api/copilot/config`,
+  `GET /api/copilot/ferramentas`, `POST /api/copilot/chat`; rotas sob `no-store`.
+- [x] **Ferramentas:** resumo, série, órgãos, anomalias, teto, concentração, composição,
+  qualidade, fonte e registro de indicadores. Nenhuma ferramenta de ranking/perfil/
+  comparação/timeline/registros individuais.
+- [x] **Frontend:** `#/copilot` com configuração, chat, chips de ferramentas e avisos de
+  privacidade; conversa não persistida no navegador.
+- [x] **Testes:** 10 testes em `tests/test_copilot.py` com cliente mock; nenhuma chamada
+  externa. Suíte total em **424 passando**; `ruff` limpo.
+- [ ] **Validação com modelo real:** depende de Ollama/LM Studio ativo e modelo baixado
+  (decisão 3c). Implementação e testes mock concluídos.
+
 ## Em andamento
 
-- Nada em execução. Próximo bloco: **Fase 9** — Rio Copilot local.
+- Nada em execução. Próximo bloco: **Fase 10** — finalização.
 
 ## Fatos medidos (evidência em `docs/DATA_SOURCES.md` §5–6)
 
@@ -214,9 +234,8 @@ GC, agendamento pronto/documentado e refatoração controlada.
 
 ## Pendências
 
-- **Fase 9:** Rio Copilot local (OpenAI-compatible, ferramentas controladas, modo agregado).
-  Implementação e testes mock previstos; validação com modelo real fica pendente de runtime
-  local (Ollama/LM Studio), conforme decisão 3c.
+- **Copilot:** validação com modelo real pendente de runtime local (Ollama/LM Studio),
+  conforme decisão 3c. Testes mock e guardrails concluídos.
 - **Fase 10:** exportações CSV/Excel/PDF, relatórios, backups automatizados, suíte Playwright,
   agendamento pronto/documentado, GC de builds/staging e refatoração controlada do serviço
   analítico (~135 KB).
@@ -245,12 +264,13 @@ GC, agendamento pronto/documentado e refatoração controlada.
 
 ## Testes e qualidade
 
-- `pytest tests`: **414 passando**; `ruff check src tests` limpo.
+- `pytest tests`: **424 passando**; `ruff check src tests` limpo.
 - Cobertura: ingestão, ETL (T01–T33), API de metadados, analítica (resumo a perfil), comparação,
   timeline, IPCA (parsing/fator/armazenamento/fallback), configurações versionadas, investigações
   (CRUD, evidências, revalidação, impacto, dossiê), recuperação de sessão DuckDB, base/health,
-  qualidade completa, auditoria ETL, dicionário, linhagem, registro de indicadores e guardas do
-  frontend (offline e montagem estática).
+  qualidade completa, auditoria ETL, dicionário, linhagem, registro de indicadores, Copilot
+  (configuração, guardrails e ferramentas com cliente mock) e guardas do frontend (offline e
+  montagem estática).
 - Navegador: validação local em `#/comparacoes`, `#/distribuicao`, `#/monitoramento` e
   `#/central`; as novas telas `#/etl`, `#/indicadores`, `#/dicionario` e `#/linhagem` foram
   validadas por parse de módulo e smoke test de API. **A validação visual/E2E automatizada
@@ -258,4 +278,4 @@ GC, agendamento pronto/documentado e refatoração controlada.
 
 ## Decisões recentes
 
-- `docs/DECISION_LOG.md`: D001–D075.
+- `docs/DECISION_LOG.md`: D001–D079.

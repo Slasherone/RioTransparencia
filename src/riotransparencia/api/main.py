@@ -16,6 +16,7 @@ from riotransparencia.api.routers import (
     atualizacoes,
     competencias,
     configuracoes,
+    copilot,
     dicionario,
     etl,
     indicadores,
@@ -32,6 +33,8 @@ from riotransparencia.api.services.linhagem import LinhagemService
 from riotransparencia.api.services.metadata import MetadataService
 from riotransparencia.api.services.monitoramento import MonitoramentoService
 from riotransparencia.api.services.qualidade import QualidadeService
+from riotransparencia.copilot.config import CopilotConfigService
+from riotransparencia.copilot.service import CopilotService
 from riotransparencia.core.config import Settings, get_settings
 from riotransparencia.core.logging import setup_logging
 
@@ -44,6 +47,7 @@ _DETAIL_PATHS = (
     "/api/analytics/anomalias/registros",
     "/api/investigacoes",
     "/api/monitoramento",
+    "/api/copilot",
 )
 
 
@@ -68,6 +72,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     qualidade_service = QualidadeService(settings, service)
     etl_auditoria_service = EtlAuditoriaService(settings)
     linhagem_service = LinhagemService(settings)
+    copilot_service = CopilotService(
+        settings,
+        CopilotConfigService(settings),
+        analytics_service,
+        qualidade_service,
+        monitoramento_service,
+        service,
+    )
 
     app = FastAPI(title=APP_NAME, version=APP_VERSION)
     app.state.metadata_service = service
@@ -78,6 +90,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.qualidade_service = qualidade_service
     app.state.etl_auditoria_service = etl_auditoria_service
     app.state.linhagem_service = linhagem_service
+    app.state.copilot_service = copilot_service
     app.state.settings = settings
     app.add_middleware(
         CORSMiddleware,
@@ -131,6 +144,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(dicionario.router, prefix="/api")
     app.include_router(linhagem.router, prefix="/api")
     app.include_router(indicadores.router, prefix="/api")
+    app.include_router(copilot.router, prefix="/api")
 
     # Frontend estático servido pela própria API (mesma origem, sem CORS).
     # O mount fica por último para que /api/* sempre tenha precedência.

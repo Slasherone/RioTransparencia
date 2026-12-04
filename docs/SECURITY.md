@@ -64,19 +64,31 @@ histórico; a conclusão é humana.
 - Nenhuma requisição externa; guarda automatizada em `tests/test_web_static.py`.
 - Conteúdo humano (investigações, favoritos) não é persistido no navegador.
 
-## 5. Rio Copilot (Fase 9)
+## 5. Rio Copilot (Fase 9 — implementado)
 
-Regras obrigatórias:
+Regras implementadas em `src/riotransparencia/copilot/`:
 
-- **local-only por padrão**: endpoint OpenAI-compatible local (Ollama,
-  LM Studio ou equivalente);
+- **local-only por padrão**: `base_url` só aceita `127.0.0.1`, `localhost` ou
+  `::1`; endpoint remoto exige `permitir_remoto=true` explícito, com aviso na
+  interface;
 - desligado por padrão; o sistema funciona 100% sem IA;
 - a IA não calcula valores financeiros: o backend calcula e entrega o
   resultado por ferramentas controladas;
+- catálogo fechado de 11 ferramentas de leitura agregada (resumo, série,
+  órgãos, anomalias, teto, concentração, composição, qualidade, fonte,
+  indicadores); não há ranking, perfil, comparação, timeline ou registros
+  individuais no catálogo;
 - sem SQL arbitrário, sem ferramentas de escrita, sem acesso a modo detalhado;
-- nenhuma linha individual, nome ou matrícula no contexto do modelo;
-- resposta sempre cita filtros, competência, conjunto, versão e limitações;
-- timeout, limite de iterações e de tokens.
+- o histórico aceita apenas papéis `user`/`assistant` (máx. 6 mensagens), é
+  limitado em tamanho e não é persistido;
+- a chave de API fica no SQLite local e nunca é devolvida pela API;
+- resposta cita competência, conjunto e limitações; o envelope
+  `ferramentas` mostra o que foi acionado;
+- timeout, `max_tokens` e `max_iteracoes` são configuráveis e validados.
+
+Riscos residuais: um endpoint remoto autorizado explicitamente pode receber os
+agregados enviados no prompt; o operador deve entender que isso deixa de ser
+local-only. O assistente não substitui análise humana.
 
 ## 6. Logs e auditoria
 
