@@ -42,7 +42,7 @@
 - [x] Interface de indicadores (`#/indicadores`).
 - [x] Documentos `METHODOLOGY`, `DATA_DICTIONARY`, `ETL`, `SECURITY`,
       `TESTING`, `USER_GUIDE`, `ROADMAP`, `CHANGELOG`.
-- [ ] Validação manual final da Fase 8 em navegador real.
+- [x] Validação em navegador real (E2E Playwright com base sintética).
 
 ## Próximo
 
@@ -55,15 +55,18 @@
 - [ ] Validação real com modelo local (depende de Ollama/LM Studio ativo).
 
 ### Fase 10 — Finalização
-- [ ] Exportações gerais CSV/Excel/PDF com metodologia e limitações.
-- [ ] Relatórios gerais.
-- [ ] Backups automatizados e restauração validada.
-- [ ] Suíte Playwright/E2E.
-- [ ] Agendamento documentado/pronto para configuração (sem ativar sem
+- [x] Exportações gerais CSV/Excel/PDF com metodologia e limitações
+      (`POST /api/exportacoes`, `#/exportacoes`).
+- [x] Relatórios gerais agregados com metadados, fórmula e limitações.
+- [x] Backups e restauração validados (`scripts/backup.ps1`,
+      `scripts/restore.ps1`, `riotransparencia.ops.backup`).
+- [x] Suíte Playwright/E2E (`tests/e2e/`).
+- [x] Agendamento documentado/pronto para configuração (sem ativar sem
       autorização, D054).
-- [ ] GC de builds/staging.
-- [ ] Refatoração controlada de `api/services/analytics.py`.
-- [ ] Checklist final de `instrucoes_projeto.md` §24.
+- [x] GC de builds/staging (`scripts/gc_builds.ps1`,
+      `riotransparencia.ops.gc`).
+- [x] Refatoração controlada do serviço analítico em mixins por domínio.
+- [x] Checklist final de `instrucoes_projeto.md` §24 (ver `PROJECT_STATUS.md`).
 
 ## Backlog / dependências externas
 

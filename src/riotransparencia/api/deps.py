@@ -9,6 +9,7 @@ from fastapi import Request
 from riotransparencia.api.services.analytics import AnalyticsService
 from riotransparencia.api.services.configuracoes import ConfiguracoesService
 from riotransparencia.api.services.etl_audit import EtlAuditoriaService
+from riotransparencia.api.services.exportacoes import ExportacoesService
 from riotransparencia.api.services.investigacoes import InvestigacoesService
 from riotransparencia.api.services.linhagem import LinhagemService
 from riotransparencia.api.services.metadata import MetadataService
@@ -60,3 +61,8 @@ def get_linhagem_service(request: Request) -> LinhagemService:
 def get_copilot_service(request: Request) -> CopilotService:
     """Rio Copilot local (opcional; desligado por padrão)."""
     return cast(CopilotService, request.app.state.copilot_service)
+
+
+def get_exportacoes_service(request: Request) -> ExportacoesService:
+    """Exportações agregadas (CSV/XLSX/PDF)."""
+    return cast(ExportacoesService, request.app.state.exportacoes_service)

@@ -13,7 +13,7 @@ import duckdb
 import pytest
 from analytics_fixtures import criar_base
 
-from riotransparencia.api.services import analytics as service_module
+from riotransparencia.api.services import analytics_base as service_module
 from riotransparencia.core.config import Settings
 from riotransparencia.etl.views import open_session, reset_sessions
 

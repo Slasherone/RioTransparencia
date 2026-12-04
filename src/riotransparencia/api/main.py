@@ -19,6 +19,7 @@ from riotransparencia.api.routers import (
     copilot,
     dicionario,
     etl,
+    exportacoes,
     indicadores,
     investigacoes,
     linhagem,
@@ -28,6 +29,7 @@ from riotransparencia.api.routers import (
 from riotransparencia.api.services.analytics import AnalyticsService
 from riotransparencia.api.services.configuracoes import ConfiguracoesService
 from riotransparencia.api.services.etl_audit import EtlAuditoriaService
+from riotransparencia.api.services.exportacoes import ExportacoesService
 from riotransparencia.api.services.investigacoes import InvestigacoesService
 from riotransparencia.api.services.linhagem import LinhagemService
 from riotransparencia.api.services.metadata import MetadataService
@@ -48,6 +50,7 @@ _DETAIL_PATHS = (
     "/api/investigacoes",
     "/api/monitoramento",
     "/api/copilot",
+    "/api/exportacoes",
 )
 
 
@@ -80,6 +83,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         monitoramento_service,
         service,
     )
+    exportacoes_service = ExportacoesService(
+        settings, analytics_service, qualidade_service, etl_auditoria_service
+    )
 
     app = FastAPI(title=APP_NAME, version=APP_VERSION)
     app.state.metadata_service = service
@@ -91,6 +97,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.etl_auditoria_service = etl_auditoria_service
     app.state.linhagem_service = linhagem_service
     app.state.copilot_service = copilot_service
+    app.state.exportacoes_service = exportacoes_service
     app.state.settings = settings
     app.add_middleware(
         CORSMiddleware,
@@ -145,6 +152,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(linhagem.router, prefix="/api")
     app.include_router(indicadores.router, prefix="/api")
     app.include_router(copilot.router, prefix="/api")
+    app.include_router(exportacoes.router, prefix="/api")
 
     # Frontend estático servido pela própria API (mesma origem, sem CORS).
     # O mount fica por último para que /api/* sempre tenha precedência.

@@ -443,6 +443,45 @@ validação ponta a ponta com modelo real depende de Ollama/LM Studio ativo e
 modelo baixado; sem isso, o status permanece desligado e a aplicação funciona
 normalmente. Nenhum dado é enviado a serviços externos.
 
+## D080 — 2026-12-04 — Exportações gerais só de indicadores agregados
+`POST /api/exportacoes` aceita apenas um catálogo fechado de 12 indicadores
+agregados (`base.*` sem ranking/perfil, qualidade, ETL e registro). Ranking,
+perfil, comparação, timeline e registros individuais são rejeitados. Todo
+arquivo (CSV/XLSX/PDF) inclui título, indicador, filtros, fonte, data, fórmula e
+limitações. Motivo: evitar que uma exportação genérica contorne a porta
+detalhada (D023) e vaze dado pessoal para um arquivo.
+
+## D081 — 2026-12-04 — Backup WAL-safe e restauração sem sobrescrita
+O backup usa `sqlite3.Connection.backup` (consistente com WAL) e copia
+metadata, `parquet/_meta`, reports e documents; `raw` é opcional. O manifesto
+registra SHA-256 dos arquivos pequenos. A restauração valida manifesto/hashes e
+`PRAGMA integrity_check` e grava em `data/restore_<timestamp>`; nunca
+sobrescreve a base viva. Motivo: evitar perda de transações e restauração
+acidental sobre dados bons.
+
+## D082 — 2026-12-04 — GC conservador de builds/staging
+O GC mantém o run publicado no ponteiro `_meta`, o staging do SHA vigente em
+`files` e os N builds/stagings mais recentes. `_meta` nunca é tocado e o padrão
+é dry-run (`aplicar=False`). Motivo: liberar espaço sem quebrar a linhagem do
+build publicado. Se o ponteiro estiver ilegível, preserva os mais recentes e
+registra aviso.
+
+## D083 — 2026-12-04 — E2E Playwright com base sintética em thread
+Os testes E2E sobem a API em thread com `Settings(data_dir=tmp)` e base
+sintética (`analytics_fixtures`), sem dados reais. Cobrem navegação, telas da
+Fase 8, Copilot desligado e exportação CSV. Exceções JavaScript falham o teste.
+Motivo: validar a interface real sem depender de rede, de dados pessoais ou de
+um servidor externo.
+
+## D084 — 2026-12-04 — Refatoração do serviço analítico em mixins
+`api/services/analytics.py` (≈3,3 mil linhas) foi dividido em
+`analytics_common.py` (constantes/helpers/cache) e cinco mixins por domínio
+(`analytics_base`, `analytics_agregados`, `analytics_orgaos`,
+`analytics_risco`, `analytics_individuo`). `AnalyticsService` permanece a API
+pública e reexporta as constantes usadas por routers/testes. Motivo: reduzir o
+arquivo monolítico sem alterar contrato ou comportamento; os testes analíticos
+passam sem mudança de expectativa.
+
 
 
 

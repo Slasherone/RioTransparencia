@@ -5,6 +5,25 @@ tem release público; as entradas registram marcos internos verificáveis.
 
 ## [0.1.0] — 2026-12-04
 
+### Fase 10 — Finalização
+
+Adicionado
+- Exportações gerais agregadas em CSV/XLSX/PDF (`POST /api/exportacoes`,
+  `GET /api/exportacoes/indicadores`) e tela `#/exportacoes`.
+- Backup/restauração (`riotransparencia.ops.backup`, `scripts/backup.ps1`,
+  `scripts/restore.ps1`) com manifesto, hashes e `integrity_check`.
+- GC de builds/staging (`riotransparencia.ops.gc`, `scripts/gc_builds.ps1`),
+  preservando publicação e SHA vigente.
+- Suíte E2E com Playwright (`tests/e2e/`) cobrindo navegação, telas novas e
+  exportação CSV.
+- Testes de exportação, backup/restauração e GC.
+
+Alterado
+- `api/services/analytics.py` foi dividido em mixins por domínio
+  (`analytics_base`, `analytics_agregados`, `analytics_orgaos`,
+  `analytics_risco`, `analytics_individuo`) e `analytics_common.py`; a API
+  pública `AnalyticsService` e as constantes reexportadas permanecem estáveis.
+
 ### Fase 9 — Rio Copilot local
 
 Adicionado

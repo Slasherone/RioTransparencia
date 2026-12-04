@@ -180,6 +180,12 @@ const ROUTES = {
     icon: 'layers',
     load: () => import('./views/linhagem.js'),
   },
+  exportacoes: {
+    label: 'Exportações',
+    group: 'Referência',
+    icon: 'download',
+    load: () => import('./views/exportacoes.js'),
+  },
 };
 
 const NAV_GROUPS = [
@@ -200,7 +206,7 @@ const NAV_GROUPS = [
   },
   { label: 'Indivíduo', items: ['perfil', 'comparacoes'] },
   { label: 'Investigação', items: ['monitoramento', 'central', 'investigacoes', 'copilot'] },
-  { label: 'Referência', items: ['metodologia', 'indicadores', 'dicionario', 'linhagem'] },
+  { label: 'Referência', items: ['metodologia', 'indicadores', 'dicionario', 'linhagem', 'exportacoes'] },
 ];
 
 const main = document.getElementById('main');

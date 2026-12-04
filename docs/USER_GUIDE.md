@@ -102,9 +102,26 @@ Se o endpoint não estiver ativo, a tela mostra o erro e não inventa resposta.
 
 ## 6. Exportações
 
-- Dossiê de investigação: HTML, CSV, PDF e XLSX.
-- Exportações gerais de tabelas/análises estão previstas na Fase 10 e serão
-  adicionadas com o mesmo envelope de metodologia/limitações.
+- **Exportações gerais:** `#/exportacoes` permite baixar 12 indicadores
+  agregados em CSV, Excel (XLSX) ou PDF. Todo arquivo inclui título, filtros,
+  fonte, data de geração, fórmula e limitações. Ranking/perfil/comparação/
+  timeline/registros individuais **não** são exportados por essa rota.
+- **Dossiê de investigação:** HTML, CSV, PDF e XLSX, com evidências e
+  histórico.
+- A API é `POST /api/exportacoes`; o catálogo está em
+  `GET /api/exportacoes/indicadores`.
+
+## 6.1 Backup e restauração
+
+```powershell
+.\scripts\backup.ps1
+.\scripts\restore.ps1 -Backup data\backups\backup_<timestamp>
+.\scripts\gc_builds.ps1            # dry-run
+.\scripts\gc_builds.ps1 -Aplicar   # remove builds/staging antigos
+```
+
+A restauração grava em `data/restore_<timestamp>` e valida hashes/integridade;
+nunca sobrescreve a base viva. Ver `docs/OPERATIONS.md` §5.
 
 ## 6. Privacidade no uso diário
 

@@ -21,6 +21,12 @@ powershell -ExecutionPolicy Bypass -File .\scripts\run_backend.ps1  # API em htt
 powershell -ExecutionPolicy Bypass -File .\scripts\run_tests.ps1    # suíte de testes
 powershell -ExecutionPolicy Bypass -File .\scripts\update_data.ps1  # catálogo + coleta incremental + inspeção
 powershell -ExecutionPolicy Bypass -File .\scripts\update_ipca.ps1  # série oficial do IPCA (correção opcional)
+.\scripts\backup.ps1       # backup local (SQLite WAL + metadados + relatórios)
+.\scripts\restore.ps1 -Backup data\backups\backup_<timestamp>
+.\scripts\gc_builds.ps1    # dry-run; use -Aplicar para remover builds antigos
+
+# E2E (uma vez, após o setup): baixa o Chromium do Playwright
+.\.venv\Scripts\python.exe -m playwright install chromium
 ```
 
 > Se a política de execução de scripts do Windows estiver habilitada, os comandos podem ser
@@ -74,3 +80,11 @@ Telas correspondentes: `#/etl`, `#/indicadores`, `#/dicionario` e `#/linhagem`.
   `GET /api/copilot/ferramentas` e `POST /api/copilot/chat`.
 - Tela `#/copilot`. Desligado por padrão; endpoint local por padrão; somente
   agregados; sem SQL, escrita ou modo detalhado; conversa não persistida.
+
+## Exportações e finalização (Fase 10)
+
+- `POST /api/exportacoes` e `GET /api/exportacoes/indicadores`; tela
+  `#/exportacoes`. Somente indicadores agregados, em CSV/XLSX/PDF, com
+  metadados, fórmula e limitações.
+- `scripts/backup.ps1`, `scripts/restore.ps1`, `scripts/gc_builds.ps1`.
+- E2E Playwright em `tests/e2e/`; refatoração do serviço analítico em mixins.

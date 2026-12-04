@@ -60,10 +60,10 @@ qualidade completa, auditoria ETL, dicionário, linhagem e guardas do frontend.
 O número exato de testes é o reportado pelo `pytest` no momento da execução;
 não há meta de percentual de cobertura configurada (`pytest-cov` é opcional).
 
-## 6. E2E com Playwright (Fase 10)
+## 6. E2E com Playwright (Fase 10 — implementado)
 
 ```powershell
-# Instalação autorizada (Fase 10)
+# Já instalado no ambiente; para reinstalar:
 .\.venv\Scripts\python.exe -m pip install playwright pytest-playwright
 .\.venv\Scripts\python.exe -m playwright install chromium
 
@@ -71,9 +71,12 @@ não há meta de percentual de cobertura configurada (`pytest-cov` é opcional).
 .\.venv\Scripts\python.exe -m pytest tests\e2e -q
 ```
 
-Os testes E2E sobem a API com uma base sintética e validam navegação, filtros,
-qualidade, dicionário, linhagem, auditoria ETL e estados de erro. Não usam
-dados reais.
+Os testes E2E sobem a API em thread com uma base sintética e validam:
+navegação principal, qualidade com indicadores, auditoria ETL, dicionário,
+linhagem, registro de indicadores, Copilot desligado e exportação CSV
+(download). Também falham se houver exceção JavaScript (`pageerror`).
+
+Não usam dados reais. A suíte completa (`pytest -q`) inclui os E2E.
 
 ## 7. O que não está coberto
 

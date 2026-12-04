@@ -303,4 +303,49 @@ export function investigacaoDossieHref(id, formato = 'html') {
   return `${BASE}/api/investigacoes/${encodeURIComponent(id)}/dossie?${params.toString()}`;
 }
 
+/**
+ * Exportação binária (CSV/XLSX/PDF). O arquivo é baixado pelo navegador; o
+ * conteúdo não é registrado em console nem em storage.
+ */
+export async function exportarIndicador({ indicador, formato, parametros = {} }) {
+  const url = new URL(`${BASE}/api/exportacoes`, window.location.origin);
+  const response = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Accept: '*/*' },
+    body: JSON.stringify({ indicador, formato, parametros }),
+    cache: 'no-store',
+    credentials: 'omit',
+  });
+  if (!response.ok) {
+    let detail = `HTTP ${response.status}`;
+    try {
+      const corpo = await response.json();
+      detail = corpo?.detalhe || corpo?.detail || detail;
+    } catch {
+      /* resposta não JSON */
+    }
+    throw new ApiError(`Não foi possível exportar: ${detail}`, {
+      status: response.status,
+      detail,
+      path: '/exportacoes',
+    });
+  }
+  const disposicao = response.headers.get('content-disposition') ?? '';
+  const casamento = /filename="([^"]+)"/i.exec(disposicao);
+  const nome = casamento?.[1] ?? `rio_exportacao.${formato}`;
+  const blob = await response.blob();
+  const objectUrl = URL.createObjectURL(blob);
+  try {
+    const link = document.createElement('a');
+    link.href = objectUrl;
+    link.download = nome;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
+  return nome;
+}
+
 export const API_TIMEOUT = DEFAULT_TIMEOUT;

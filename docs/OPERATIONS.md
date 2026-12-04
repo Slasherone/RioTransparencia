@@ -119,26 +119,64 @@ Sinais de problema:
 - `rows != rows_expected` na inspeção;
 - aviso de SHA-256 divergente entre disco e banco.
 
-## 5. Backup e restauração
+## 5. Backup, restauração e GC
 
-O SQLite opera em **WAL** (D040). Copiar apenas `operacional.sqlite3` pode perder
-transações que ainda estão no `-wal`. Use o backup online do próprio SQLite:
+### 5.1 Backup
+
+O SQLite opera em **WAL** (D040). O backup usa a API online do `sqlite3`
+(`backup`), que gera uma cópia consistente sem parar o backend.
 
 ```powershell
-$stamp = Get-Date -Format 'yyyyMMdd_HHmmss'
-.\.venv\Scripts\python.exe -c "import sqlite3; src=sqlite3.connect('data/operacional.sqlite3'); dst=sqlite3.connect(r'data/backups/operacional_$stamp.sqlite3'); src.backup(dst); dst.close(); src.close()"
+# backup padrão em data/backups/backup_<timestamp>/
+.\scripts\backup.ps1
+
+# incluir também raw/ (grande; raw é imutável e normalmente não precisa)
+.\scripts\backup.ps1 -IncluirRaw
+
+# destino específico
+.\scripts\backup.ps1 -Destino D:\backups\rio_20261204
 ```
 
-Alternativa sem Python: parar o backend e copiar `operacional.sqlite3`,
-`operacional.sqlite3-wal` e `operacional.sqlite3-shm` juntos.
+O backup contém: SQLite consistente, `metadata/`, `parquet/_meta/`,
+`reports/`, `documents/` e `manifest.json` com contagens, tamanhos e SHA-256.
+Logs, `tmp/` e `raw/` (por padrão) ficam fora.
 
-- Os CSVs em `data/raw/` são imutáveis e versionados; para preservá-los, copie a
-  pasta (ou só `versions/`) para outro volume.
-- Restauração: pare o backend, apague `-wal`/`-shm`, substitua o `.sqlite3` pela
-  cópia e reinicie.
+Verificação:
+
+```powershell
+.\.venv\Scripts\python.exe -m riotransparencia.ops.backup verificar data\backups\backup_20261204T120000Z
+```
+
+### 5.2 Restauração
+
+A restauração **nunca** sobrescreve a base viva. Ela valida o manifesto/hashes
+e o `PRAGMA integrity_check`, e grava em um diretório novo:
+
+```powershell
+.\scripts\restore.ps1 -Backup data\backups\backup_20261204T120000Z
+# destino padrão: data/restore_<timestamp>
+```
+
+Para promover a restauração, pare o backend, confira o diretório restaurado e
+mova os arquivos manualmente. Nunca edite um CSV em `data/raw/`: a integridade
+é verificada por SHA-256.
+
+### 5.3 GC de builds/staging
+
+O GC preserva o run publicado no ponteiro e o staging do SHA vigente; remove
+apenas builds/staging antigos além dos `N` mais recentes. O padrão é dry-run:
+
+```powershell
+.\scripts\gc_builds.ps1                      # dry-run
+.\scripts\gc_builds.ps1 -Aplicar             # remove de verdade
+.\scripts\gc_builds.ps1 -ManterBuilds 1 -ManterStaging 1 -Aplicar
+```
+
+`data/parquet/_meta/` nunca é tocado. Se o ponteiro estiver ilegível, o GC
+preserva os mais recentes e registra aviso.
+
 - Perder o banco **não** perde `raw/`: o novo `update` reconhece o arquivo em
   disco, compara o SHA-256 e arquiva a versão antiga antes de substituir (D037).
-- Nunca edite um CSV em `data/raw/`: a integridade é verificada por SHA-256.
 
 ## 6. Diagnóstico rápido
 

@@ -1,6 +1,6 @@
 import { api } from '../api.js';
 import { getFilters, routeHref } from '../state.js';
-import { createAsyncPanel, icon, showToast } from '../ui.js';
+import { createAsyncPanel, icon, pageHeader, showToast } from '../ui.js';
 import { escapeHtml } from '../utils.js';
 
 const CAMPOS_CONFIG = [

@@ -4,15 +4,17 @@ Atualizado em: 2026-12-04
 
 ## Fase atual
 
-**Fases 1–9 concluídas.** A Fase 8 entregou o registro versionado de indicadores, os
+**Fases 1–10 concluídas.** A Fase 8 entregou o registro versionado de indicadores, os
 indicadores completos de qualidade, a auditoria do ETL na UI, o dicionário de dados
 interativo, a linhagem navegável e os documentos `METHODOLOGY`, `DATA_DICTIONARY`, `ETL`,
 `SECURITY`, `TESTING`, `USER_GUIDE`, `ROADMAP` e `CHANGELOG`. A Fase 9 entregou o Rio
 Copilot local (OpenAI-compatible, ferramentas controladas, modo agregado e desligado por
-padrão).
+padrão). A Fase 10 entregou exportações gerais, backups/restauração, GC, E2E Playwright e
+a refatoração controlada do serviço analítico.
 
-**Próximo:** Fase 10 — exportações/relatórios gerais, backups/restauração, Playwright, GC,
-agendamento pronto/documentado e refatoração controlada.
+**Próximo:** manutenção e evolução. A validação do Copilot com modelo real depende de
+runtime local (Ollama/LM Studio); o agendamento permanece pronto/documentado, sem ativação
+automática (D054).
 
 ## Concluído
 
@@ -214,9 +216,37 @@ agendamento pronto/documentado e refatoração controlada.
 - [ ] **Validação com modelo real:** depende de Ollama/LM Studio ativo e modelo baixado
   (decisão 3c). Implementação e testes mock concluídos.
 
+### Fase 10 — Finalização
+- [x] **Exportações gerais:** `POST /api/exportacoes` e
+  `GET /api/exportacoes/indicadores`; 12 indicadores agregados em CSV/XLSX/PDF, com
+  metadados, fórmula e limitações. Tela `#/exportacoes`. Indicadores detalhados
+  (ranking/perfil) são rejeitados.
+- [x] **Backups/restauração:** `riotransparencia.ops.backup` usa o backup online do SQLite
+  (WAL), copia metadata/parquet/_meta/reports/documents, grava manifesto com SHA-256 e
+  valida `PRAGMA integrity_check`; restauração em diretório novo, sem sobrescrever a base.
+  Scripts `backup.ps1` e `restore.ps1`.
+- [x] **GC:** `riotransparencia.ops.gc` preserva o run publicado e o SHA vigente, mantém
+  N builds/stagings recentes e nunca toca `_meta`; `gc_builds.ps1` é dry-run por padrão.
+- [x] **Playwright/E2E:** `tests/e2e/` sobe a API em thread com base sintética e valida
+  navegação, qualidade, ETL, dicionário, linhagem, indicadores, Copilot desligado e
+  exportação CSV; falha em exceção JavaScript.
+- [x] **Refatoração controlada:** `api/services/analytics.py` dividido em mixins por domínio
+  (`analytics_base`, `analytics_agregados`, `analytics_orgaos`, `analytics_risco`,
+  `analytics_individuo`) + `analytics_common.py`; a API pública permanece estável e os
+  testes analíticos passam sem alteração de contrato.
+- [x] **Agendamento:** `register_schedule.ps1` continua dry-run por padrão e documentado;
+  nenhuma tarefa foi ativada (D054).
+- [x] **Testes:** exportações (7), backup (4), GC (2) e E2E (8). Suíte total em
+  **442 passando**; `ruff` limpo.
+- [x] **Checklist §24:** coleta, brutos preservados, ETL, base analítica, atualização
+  incremental, backend, frontend, módulos analíticos, filtros, gráficos/tabelas com dados
+  reais, investigações persistentes, testes, documentação e validação final atendidos;
+  agendamento está pronto/documentado, sem ativação por decisão do usuário.
+
 ## Em andamento
 
-- Nada em execução. Próximo bloco: **Fase 10** — finalização.
+- Nada em execução. Projeto entregue nas Fases 1–10; ver “Pendências” para itens
+  condicionados a terceiros/ambiente.
 
 ## Fatos medidos (evidência em `docs/DATA_SOURCES.md` §5–6)
 
@@ -236,9 +266,10 @@ agendamento pronto/documentado e refatoração controlada.
 
 - **Copilot:** validação com modelo real pendente de runtime local (Ollama/LM Studio),
   conforme decisão 3c. Testes mock e guardrails concluídos.
-- **Fase 10:** exportações CSV/Excel/PDF, relatórios, backups automatizados, suíte Playwright,
-  agendamento pronto/documentado, GC de builds/staging e refatoração controlada do serviço
-  analítico (~135 KB).
+- **Agendamento:** pronto/documentado e dry-run por padrão; ativação depende de autorização
+  explícita (D054).
+- **Conteúdo externo:** pedido LAI (dicionário, domínio de `TIPO_FOLHA`, árvore de UAs) e
+  promoção de `complementos@1` continuam dependendo de terceiros/validação do usuário.
 - **Fase 6 (restos):** `v_tipo_folha_catalogo`; associação de possíveis vínculos por nome com
   confiança; composição por rubrica (indisponível na fonte); natureza das parcelas do teto
   (inconclusiva por desenho).
@@ -264,13 +295,13 @@ agendamento pronto/documentado e refatoração controlada.
 
 ## Testes e qualidade
 
-- `pytest tests`: **424 passando**; `ruff check src tests` limpo.
+- `pytest tests`: **442 passando**; `ruff check src tests` limpo.
 - Cobertura: ingestão, ETL (T01–T33), API de metadados, analítica (resumo a perfil), comparação,
   timeline, IPCA (parsing/fator/armazenamento/fallback), configurações versionadas, investigações
   (CRUD, evidências, revalidação, impacto, dossiê), recuperação de sessão DuckDB, base/health,
   qualidade completa, auditoria ETL, dicionário, linhagem, registro de indicadores, Copilot
-  (configuração, guardrails e ferramentas com cliente mock) e guardas do frontend (offline e
-  montagem estática).
+  (configuração, guardrails e ferramentas com cliente mock), exportações, backup/restauração,
+  GC, E2E Playwright e guardas do frontend (offline e montagem estática).
 - Navegador: validação local em `#/comparacoes`, `#/distribuicao`, `#/monitoramento` e
   `#/central`; as novas telas `#/etl`, `#/indicadores`, `#/dicionario` e `#/linhagem` foram
   validadas por parse de módulo e smoke test de API. **A validação visual/E2E automatizada
@@ -278,4 +309,4 @@ agendamento pronto/documentado e refatoração controlada.
 
 ## Decisões recentes
 
-- `docs/DECISION_LOG.md`: D001–D079.
+- `docs/DECISION_LOG.md`: D001–D084.

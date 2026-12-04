@@ -102,12 +102,13 @@ local-only. O assistente não substitui análise humana.
 ## 7. Backups e restauração
 
 - `data/backups/` fora do Git.
-- Backups devem incluir: SQLite operacional, metadados, configurações e
-  relatórios/documentos referenciados. O bruto é imutável e pode ser
-  revalidado por SHA.
-- Restauração sempre em diretório temporário primeiro; nunca sobrescrever
-  `data/raw/` sem confirmação.
-- Ver `docs/OPERATIONS.md` para o procedimento.
+- `scripts/backup.ps1` usa o backup online do SQLite (WAL consistente) e copia
+  `metadata/`, `parquet/_meta/`, `reports/` e `documents/`; `raw/` é opcional.
+- `scripts/restore.ps1` valida manifesto/hashes e `PRAGMA integrity_check` e
+  grava em `data/restore_<timestamp>`; nunca sobrescreve a base viva.
+- `scripts/gc_builds.ps1` remove builds/staging antigos preservando o run
+  publicado e o SHA vigente; `data/parquet/_meta/` nunca é tocado.
+- Ver `docs/OPERATIONS.md` §5 para o procedimento completo.
 
 ## 8. Dependências e rede
 
