@@ -156,10 +156,14 @@ export const api = {
     request('/analytics/serie', { params: { conjunto, metrica, de, ate, area, precos, referencia } }),
   getAnalyticsDistribuicao: ({ competencia, conjunto, faixas }) =>
     request('/analytics/distribuicao', { params: { competencia, conjunto, faixas } }),
-  getAnalyticsRanking: ({ competencia, conjunto, limite, ordem, area }) =>
-    request('/analytics/ranking', { params: { competencia, conjunto, limite, ordem, area } }),
-  getAnalyticsConcentracao: ({ competencia, conjunto }) =>
-    request('/analytics/concentracao', { params: { competencia, conjunto } }),
+  getAnalyticsRanking: ({ competencia, conjunto, limite, offset, ordem, area }) =>
+    request('/analytics/ranking', { params: { competencia, conjunto, limite, offset, ordem, area } }),
+  getAnalyticsConcentracao: ({ competencia, conjunto, area }) =>
+    request('/analytics/concentracao', { params: { competencia, conjunto, area } }),
+  getAnalyticsConcentracaoRegistros: ({ competencia, conjunto, recorte, area, limite, offset, ordem }) =>
+    request('/analytics/concentracao/registros', {
+      params: { competencia, conjunto, recorte, area, limite, offset, ordem },
+    }),
   getAnalyticsComposicao: ({ competencia }) =>
     request('/analytics/composicao', { params: { competencia } }),
   getAnalyticsEvolucaoTipo: ({ de, ate, tipos, metrica, precos, referencia }) =>
@@ -174,11 +178,29 @@ export const api = {
   // Fase 6 — supersalários, anomalias, teto e perfil (D023/D046).
   getAnalyticsSupersalarios: ({ competencia, conjunto, faixas, area }) =>
     request('/analytics/supersalarios', { params: { competencia, conjunto, faixas, area } }),
+  postAnalyticsSupersalariosRegistros: ({
+    competencia, conjunto, piso, area, tipo_folha, busca, ordem, offset, limite,
+  }) =>
+    request('/analytics/supersalarios/registros', {
+      method: 'POST',
+      timeout: 30_000,
+      body: {
+        competencia,
+        conjunto: conjunto || null,
+        piso,
+        area: area || null,
+        tipo_folha: tipo_folha || null,
+        busca: busca || null,
+        ordem,
+        offset,
+        limite,
+      },
+    }),
   getAnalyticsAnomalias: ({ competencia, conjunto, metodo, limiar }) =>
     request('/analytics/anomalias', { params: { competencia, conjunto, metodo, limiar } }),
-  getAnalyticsAnomaliasRegistros: ({ competencia, conjunto, metodo, limiar, limite }) =>
+  getAnalyticsAnomaliasRegistros: ({ competencia, conjunto, metodo, limiar, limite, offset, ordem }) =>
     request('/analytics/anomalias/registros', {
-      params: { competencia, conjunto, metodo, limiar, limite },
+      params: { competencia, conjunto, metodo, limiar, limite, offset, ordem },
     }),
   getAnalyticsTeto: ({ competencia, conjunto }) =>
     request('/analytics/teto', { params: { competencia, conjunto } }),

@@ -39,7 +39,7 @@ export function render(ctx) {
     title: 'Composição',
     description: 'Distribuição da folha por TIPO_FOLHA na competência selecionada. O domínio é aberto e não possui dicionário oficial: os rótulos são exibidos como vieram da fonte.',
     iconName: 'pie',
-    actions: `<a class="btn btn-sm" href="${routeHref('metodologia')}" data-nav>${icon('book', 'icon icon-sm')} Conjuntos de folha</a>`,
+    actions: `<a class="btn btn-sm" href="${routeHref('metodologia')}">${icon('book', 'icon icon-sm')} Conjuntos de folha</a>`,
   }) + filterContext(filters, { note: 'A composição não usa o filtro de conjunto: compara todos os tipos declarados na competência.' });
 
   if (!competencia) {

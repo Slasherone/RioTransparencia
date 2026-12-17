@@ -381,9 +381,45 @@ class RankingItem(_Modelo):
 
 
 class RankingResponse(_Modelo):
-    """``GET /api/analytics/ranking`` — porta detalhada, uso estritamente local."""
+    """``GET /api/analytics/ranking`` - porta detalhada, uso estritamente local."""
 
     itens: list[RankingItem]
+    total: int = 0
+    offset: int = 0
+    limite: int = 0
+    envelope: Envelope
+    avisos: list[str] = Field(default_factory=list)
+
+
+class RegistroDetalhadoItem(_Modelo):
+    """Registro individual genérico de recortes detalhados (D023).
+
+    Usado por concentração e supersalários; cada linha é um registro de
+    pagamento, nunca uma pessoa consolidada.
+    """
+
+    posicao: int
+    nome: str
+    matricula: str
+    sigla_ua: str
+    tipo_folha: str
+    valor_bruto: str
+    valor_liquido: str
+    registros_na_chave: int
+
+
+class ConcentracaoRegistrosResponse(_Modelo):
+    """``GET /api/analytics/concentracao/registros`` - porta detalhada (D023)."""
+
+    competencia: str
+    recorte: Literal["top1", "top5", "top10"]
+    percentil: int
+    limiar: str | None
+    total: int
+    n_registros_base: int
+    offset: int
+    limite: int
+    itens: list[RegistroDetalhadoItem]
     envelope: Envelope
     avisos: list[str] = Field(default_factory=list)
 
@@ -596,12 +632,43 @@ class Recorrencia(_Modelo):
 
 
 class SupersalariosResponse(_Modelo):
-    """``GET /api/analytics/supersalarios`` — faixas e recorrência agregadas."""
+    """``GET /api/analytics/supersalarios`` - faixas e recorrência agregadas."""
 
     competencia: str
     faixas: list[SupersalarioFaixa]
     por_tipo: list[SupersalarioTipo]
     recorrencia: Recorrencia
+    envelope: Envelope
+    avisos: list[str] = Field(default_factory=list)
+
+
+class SupersalariosRegistrosRequest(_Modelo):
+    """Corpo de ``POST /api/analytics/supersalarios/registros`` (porta detalhada).
+
+    O termo de busca viaja no corpo JSON para não aparecer em URL/query string.
+    """
+
+    competencia: str
+    conjunto: str | None = None
+    piso: str
+    area: str | None = None
+    tipo_folha: str | None = None
+    busca: str | None = None
+    ordem: str = "bruto"
+    offset: int = 0
+    limite: int = 50
+
+
+class SupersalariosRegistrosResponse(_Modelo):
+    """``POST /api/analytics/supersalarios/registros`` - porta detalhada (D023)."""
+
+    competencia: str
+    piso: str
+    total: int
+    total_matriculas_distintas: int
+    offset: int
+    limite: int
+    itens: list[RegistroDetalhadoItem]
     envelope: Envelope
     avisos: list[str] = Field(default_factory=list)
 
@@ -659,7 +726,7 @@ class AnomaliasResponse(_Modelo):
 
 
 class AnomaliaRegistroItem(_Modelo):
-    """Registro individual marcado — **porta detalhada** (D023)."""
+    """Registro individual marcado - **porta detalhada** (D023)."""
 
     posicao: int
     nome: str
@@ -667,6 +734,7 @@ class AnomaliaRegistroItem(_Modelo):
     sigla_ua: str
     tipo_folha: str
     valor_bruto: str
+    valor_liquido: str = "0.00"
     registros_na_chave: int
     criterio: Literal["iqr_acima", "iqr_abaixo", "zscore_acima", "zscore_abaixo"]
     limite_aplicado: str
@@ -674,12 +742,15 @@ class AnomaliaRegistroItem(_Modelo):
 
 
 class AnomaliasRegistrosResponse(_Modelo):
-    """``GET /api/analytics/anomalias/registros`` — porta detalhada, uso local."""
+    """``GET /api/analytics/anomalias/registros`` - porta detalhada, uso local."""
 
     metodo: Literal["iqr", "zscore"]
     limiar: float
     total_outliers: int
     retornados: int
+    offset: int = 0
+    limite: int = 0
+    ordem: str = "desvio"
     itens: list[AnomaliaRegistroItem]
     envelope: Envelope
     avisos: list[str] = Field(default_factory=list)
@@ -786,9 +857,14 @@ class PerfilPosicao(_Modelo):
 
 
 class PerfilResponse(_Modelo):
-    """``GET /api/analytics/perfil`` — porta detalhada, uso estritamente local."""
+    """``GET /api/analytics/perfil`` - porta detalhada, uso estritamente local."""
 
     matricula: str
+    nome: str | None = Field(
+        default=None,
+        description="Nome observado mais recente da matrícula; pode variar entre competências.",
+    )
+    nomes_observados: list[str] = Field(default_factory=list)
     vinculos: list[PerfilVinculo]
     serie: list[PerfilSerieItem]
     resumo: PerfilResumo

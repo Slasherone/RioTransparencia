@@ -400,6 +400,7 @@ def test_filtro_area_serie_educacao(cliente) -> None:
         "/api/analytics/resumo?competencia=202601&area=Inexistente",
         "/api/analytics/serie?de=202601&ate=202601&area=Inexistente",
         "/api/analytics/ranking?competencia=202601&area=Inexistente",
+        "/api/analytics/concentracao?competencia=202601&area=Inexistente",
         "/api/analytics/supersalarios?competencia=202601&area=Inexistente",
     ],
 )
@@ -431,3 +432,68 @@ def test_envelope_declara_area_mapeamento_e_inferencia(cliente) -> None:
         params={"competencia": "202601", "area": "Administração"},
     ).json()
     assert "area_inclui_classificacao_inferida" not in adm["avisos"]
+
+
+def test_concentracao_e_registros_por_area(cliente) -> None:
+    total = cliente.get(
+        "/api/analytics/concentracao",
+        params={"competencia": "202601"},
+    ).json()
+    saude = cliente.get(
+        "/api/analytics/concentracao",
+        params={"competencia": "202601", "area": "Saúde"},
+    ).json()
+    assert total["n_registros_base"] == 13
+    assert saude["n_registros_base"] == 6
+    assert saude["envelope"]["filtros"]["area"] == "Saúde"
+    assert saude["envelope"]["filtros"]["mapeamento"] == {
+        "id": "mapeamento_ua",
+        "versao": "1",
+    }
+    assert "area_inclui_classificacao_inferida" in saude["avisos"]
+
+    detalhe = cliente.get(
+        "/api/analytics/concentracao/registros",
+        params={
+            "competencia": "202601",
+            "conjunto": "folha_mensal@1",
+            "recorte": "top1",
+            "area": "Saúde",
+            "limite": 50,
+        },
+    )
+    assert detalhe.status_code == 200
+    assert detalhe.headers.get("cache-control") == "no-store"
+    corpo = detalhe.json()
+    assert corpo["total"] == saude["n_registros_top1"]
+    assert corpo["n_registros_base"] == 6
+    prefixos = {"SMS", "RS", "S", "FUNPREVI (SMS)"}
+    for item in corpo["itens"]:
+        sigla = item["sigla_ua"]
+        prefixo = "FUNPREVI (SMS)" if sigla.startswith("FUNPREVI") else sigla.split("/")[0]
+        assert prefixo in prefixos
+
+
+def test_supersalarios_registros_por_area_e_tipo(cliente) -> None:
+    resposta = cliente.post(
+        "/api/analytics/supersalarios/registros",
+        json={
+            "competencia": "202601",
+            "conjunto": "folha_mensal@1",
+            "piso": "1000",
+            "area": "Saúde",
+            "limite": 50,
+        },
+    )
+    assert resposta.status_code == 200
+    assert resposta.headers.get("cache-control") == "no-store"
+    corpo = resposta.json()
+    assert corpo["total"] == 3
+    assert corpo["total_matriculas_distintas"] == 3
+    assert corpo["envelope"]["filtros"]["area"] == "Saúde"
+    assert "area_inclui_classificacao_inferida" in corpo["avisos"]
+    prefixos = {"SMS", "RS", "S", "FUNPREVI (SMS)"}
+    for item in corpo["itens"]:
+        sigla = item["sigla_ua"]
+        prefixo = "FUNPREVI (SMS)" if sigla.startswith("FUNPREVI") else sigla.split("/")[0]
+        assert prefixo in prefixos

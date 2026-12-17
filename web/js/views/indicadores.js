@@ -59,7 +59,7 @@ export function render(ctx) {
     title: 'Registro de indicadores',
     description: 'Fonte única de metodologia: identificador versionado, nível, fórmula, conjunto de folha, política de duplicidade, tratamento de IPCA e limitações. A interface lê este registro em vez de duplicar texto.',
     iconName: 'book',
-    actions: `<a class="btn btn-sm" href="${routeHref('metodologia')}" data-nav>${icon('book', 'icon icon-sm')} Metodologia</a><a class="btn btn-sm" href="${routeHref('dicionario')}" data-nav>${icon('layers', 'icon icon-sm')} Dicionário</a>`,
+    actions: `<a class="btn btn-sm" href="${routeHref('metodologia')}">${icon('book', 'icon icon-sm')} Metodologia</a><a class="btn btn-sm" href="${routeHref('dicionario')}">${icon('layers', 'icon icon-sm')} Dicionário</a>`,
   }) + '<div data-region="conteudo"></div>';
 
   const region = el.querySelector('[data-region="conteudo"]');
@@ -119,7 +119,6 @@ export function render(ctx) {
       table = new window.Tabulator(host, {
         ...baseTableOptions(),
         data: indicadores,
-        height: '48vh',
         initialSort: [{ column: 'id', dir: 'asc' }],
         columns: [
           { title: 'ID', field: 'id', width: 240, formatter: (cell) => `<span class="mono strong">${escapeHtml(cell.getValue() ?? '')}</span>` },

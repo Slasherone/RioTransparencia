@@ -335,8 +335,8 @@ export function render(ctx) {
     title: 'Órgãos e áreas',
     description: 'Classificação das unidades administrativas (SIGLA_UA) por órgão e área, com cobertura, confiança e sinalização de inferência. O mapeamento é próprio e não substitui a estrutura oficial.',
     iconName: 'layers',
-    actions: `<a class="btn btn-sm" href="${routeHref('metodologia')}" data-nav>${icon('book', 'icon icon-sm')} Metodologia</a>
-      <a class="btn btn-sm" href="${routeHref('qualidade')}" data-nav>${icon('shield', 'icon icon-sm')} Qualidade</a>`,
+    actions: `<a class="btn btn-sm" href="${routeHref('metodologia')}">${icon('book', 'icon icon-sm')} Metodologia</a>
+      <a class="btn btn-sm" href="${routeHref('qualidade')}">${icon('shield', 'icon icon-sm')} Qualidade</a>`,
   });
 
   if (!competencia) {

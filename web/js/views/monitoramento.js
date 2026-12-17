@@ -79,6 +79,7 @@ const monitorState = {
   tab: 'fonte',
   institucionalCompetencia: '',
   institucionalOrdem: 'variacao_abs',
+  // Alterado pela Fase 11: ordenação institucional cobre todas as colunas exibidas.
   institucionalLimite: '50',
   alertaStatus: '',
   alertaCompetencia: '',
@@ -143,8 +144,8 @@ function fonteHtml(data) {
       detail: 'O monitoramento da fonte só é exibido após a primeira carga e inspeção dos arquivos oficiais.',
       hint: 'Nenhum dado fictício é apresentado. Verifique a coleta em Atualizações e a integridade em Qualidade.',
       iconName: 'database',
-      actions: `<a class="btn btn-sm" href="${routeHref('atualizacoes')}" data-nav>${icon('refresh', 'icon icon-sm')} Atualizações</a>
-        <a class="btn btn-sm" href="${routeHref('qualidade')}" data-nav>${icon('shield', 'icon icon-sm')} Qualidade</a>`,
+      actions: `<a class="btn btn-sm" href="${routeHref('atualizacoes')}">${icon('refresh', 'icon icon-sm')} Atualizações</a>
+        <a class="btn btn-sm" href="${routeHref('qualidade')}">${icon('shield', 'icon icon-sm')} Qualidade</a>`,
     })}</section>`;
   }
 
@@ -264,7 +265,7 @@ function fonteHtml(data) {
       <div class="callout callout-neutral">
         ${icon('info', 'icon icon-sm')}
         <span>Fonte íntegra não significa dado íntegro: duplicidades, chave múltipla e desvio contábil são diagnósticos de <strong>Qualidade</strong>. Lacuna de competência e falha de coleta são registros distintos.
-          <a href="${routeHref('central')}" data-nav>Ver Central de Inteligência ${icon('arrow-right', 'icon icon-xs')}</a></span>
+          <a href="${routeHref('central')}">Ver Central de Inteligência ${icon('arrow-right', 'icon icon-xs')}</a></span>
       </div>
 
       <div class="panel-foot mon-foot">
@@ -296,19 +297,38 @@ function ordenarOrgaos(itens, ordem) {
     const n = Number(item.variacao_pct);
     return Number.isFinite(n) ? n : null;
   };
-  if (ordem === 'variacao_asc') {
+  const nome = (item) => String(item.orgao || item.orgao_id || '').toLocaleLowerCase('pt-BR');
+  const numero = (value) => {
+    const n = Number(value ?? 0);
+    return Number.isFinite(n) ? n : 0;
+  };
+  if (ordem === 'variacao_abs') {
+    lista.sort((a, b) => Math.abs(variacao(b) ?? 0) - Math.abs(variacao(a) ?? 0));
+  } else if (ordem === 'variacao_desc' || ordem === 'variacao_asc') {
     lista.sort((a, b) => {
       const va = variacao(a);
       const vb = variacao(b);
       if (va === null && vb === null) return 0;
       if (va === null) return 1;
       if (vb === null) return -1;
-      return va - vb;
+      return ordem === 'variacao_asc' ? va - vb : vb - va;
     });
-  } else if (ordem === 'soma_desc') {
-    lista.sort((a, b) => Number(b.soma_bruta_atual ?? 0) - Number(a.soma_bruta_atual ?? 0));
+  } else if (ordem === 'orgao_desc') {
+    lista.sort((a, b) => nome(b).localeCompare(nome(a), 'pt-BR'));
+  } else if (ordem === 'orgao') {
+    lista.sort((a, b) => nome(a).localeCompare(nome(b), 'pt-BR'));
+  } else if (ordem === 'registros_asc') {
+    lista.sort((a, b) => numero(a.registros_atual) - numero(b.registros_atual));
+  } else if (ordem === 'registros_desc') {
+    lista.sort((a, b) => numero(b.registros_atual) - numero(a.registros_atual));
+  } else if (ordem === 'soma_asc') {
+    lista.sort((a, b) => numero(a.soma_bruta_atual) - numero(b.soma_bruta_atual));
+  } else if (ordem === 'participacao_desc') {
+    lista.sort((a, b) => numero(b.participacao_atual) - numero(a.participacao_atual));
+  } else if (ordem === 'participacao_asc') {
+    lista.sort((a, b) => numero(a.participacao_atual) - numero(b.participacao_atual));
   } else {
-    lista.sort((a, b) => Math.abs(variacao(b) ?? 0) - Math.abs(variacao(a) ?? 0));
+    lista.sort((a, b) => numero(b.soma_bruta_atual) - numero(a.soma_bruta_atual));
   }
   return lista;
 }
@@ -429,8 +449,16 @@ function renderInstitucional(panel, ctx) {
         <label for="mon-inst-ordem">Ordenar por</label>
         <select id="mon-inst-ordem" data-inst-ordem>
           <option value="variacao_abs">Variação (maior impacto)</option>
+          <option value="variacao_desc">Variação (maior → menor)</option>
           <option value="variacao_asc">Variação (menor → maior)</option>
-          <option value="soma_desc">Soma bruta atual</option>
+          <option value="soma_desc">Soma bruta (maior → menor)</option>
+          <option value="soma_asc">Soma bruta (menor → maior)</option>
+          <option value="registros_desc">Registros (maior → menor)</option>
+          <option value="registros_asc">Registros (menor → maior)</option>
+          <option value="participacao_desc">Participação (maior → menor)</option>
+          <option value="participacao_asc">Participação (menor → maior)</option>
+          <option value="orgao">Órgão (A–Z)</option>
+          <option value="orgao_desc">Órgão (Z–A)</option>
         </select>
       </div>
       <div class="field">
@@ -1240,8 +1268,8 @@ export function render(ctx) {
     title: 'Monitoramento',
     description: 'Saúde da fonte, variação institucional, favoritos locais, alertas versionados e regras de monitoramento. Sinais para revisão humana — não são conclusões.',
     iconName: 'activity',
-    actions: `<a class="btn btn-sm" href="${routeHref('central')}" data-nav>${icon('shield', 'icon icon-sm')} Ver Central</a>
-      <a class="btn btn-sm" href="${routeHref('metodologia')}" data-nav>${icon('book', 'icon icon-sm')} Metodologia</a>`,
+    actions: `<a class="btn btn-sm" href="${routeHref('central')}">${icon('shield', 'icon icon-sm')} Ver Central</a>
+      <a class="btn btn-sm" href="${routeHref('metodologia')}">${icon('book', 'icon icon-sm')} Metodologia</a>`,
   }) + filterContext(filters, {
     note: 'Módulo operacional: competência, conjunto e área não recortam estas consultas. A competência global é usada apenas como padrão na comparação institucional e na avaliação de alertas.',
   }) + `

@@ -23,6 +23,13 @@ import {
   showToast,
 } from './ui.js';
 import { competenciaLabel, dateTime, escapeHtml, nInt } from './utils.js';
+import {
+  alternarGrupo,
+  definirGrupoRecolhido,
+  getUiPrefs,
+  grupoRecolhido,
+  setUiPrefs,
+} from './preferences.js';
 
 const ROUTES = {
   'visao-geral': {
@@ -189,29 +196,111 @@ const ROUTES = {
 };
 
 const NAV_GROUPS = [
-  { label: 'Panorama da base', items: ['visao-geral', 'competencias', 'atualizacoes', 'qualidade', 'etl'] },
   {
+    id: 'analise',
     label: 'Análise',
     items: [
-      'remuneracoes',
-      'orgaos',
-      'rankings',
-      'distribuicao',
-      'concentracao',
-      'composicao',
-      'supersalarios',
-      'anomalias',
-      'teto',
+      { type: 'route', id: 'rankings' },
+      {
+        type: 'hub',
+        id: 'remuneracoes-distribuicao',
+        label: 'Remunerações e distribuição',
+        icon: 'wallet',
+        routes: ['remuneracoes', 'distribuicao', 'concentracao', 'composicao'],
+      },
+      {
+        type: 'hub',
+        id: 'remuneracao-elevada',
+        label: 'Remuneração elevada',
+        icon: 'coins',
+        routes: ['supersalarios', 'anomalias', 'teto'],
+      },
+      { type: 'route', id: 'orgaos' },
     ],
   },
-  { label: 'Indivíduo', items: ['perfil', 'comparacoes'] },
-  { label: 'Investigação', items: ['monitoramento', 'central', 'investigacoes', 'copilot'] },
-  { label: 'Referência', items: ['metodologia', 'indicadores', 'dicionario', 'linhagem', 'exportacoes'] },
+  {
+    id: 'individuo',
+    label: 'Indivíduo',
+    items: [
+      { type: 'route', id: 'perfil' },
+      { type: 'route', id: 'comparacoes' },
+    ],
+  },
+  {
+    id: 'panorama',
+    label: 'Panorama da base',
+    items: [
+      { type: 'route', id: 'visao-geral' },
+      {
+        type: 'hub',
+        id: 'base-qualidade',
+        label: 'Base e qualidade',
+        icon: 'database',
+        routes: ['competencias', 'atualizacoes', 'qualidade', 'etl'],
+      },
+    ],
+  },
+  {
+    id: 'investigacao',
+    label: 'Investigação',
+    items: [
+      {
+        type: 'hub',
+        id: 'monitoramento-central',
+        label: 'Monitoramento e Central',
+        icon: 'activity',
+        routes: ['monitoramento', 'central'],
+      },
+      { type: 'route', id: 'investigacoes' },
+      { type: 'route', id: 'copilot' },
+    ],
+  },
+  {
+    id: 'referencia',
+    label: 'Referência',
+    items: [
+      {
+        type: 'hub',
+        id: 'documentacao-dados',
+        label: 'Documentação e dados',
+        icon: 'book',
+        routes: ['metodologia', 'indicadores', 'dicionario', 'linhagem'],
+      },
+      { type: 'route', id: 'exportacoes' },
+    ],
+  },
 ];
+
+/** Agrupamentos com abas internas (hubs) + Indivíduo (Perfil/Comparações). */
+const TAB_GROUPS = [
+  ...NAV_GROUPS.flatMap((group) => group.items
+    .filter((item) => item.type === 'hub')
+    .map((item) => ({ ...item, items: item.routes }))),
+  { id: 'individuo', label: 'Indivíduo', routes: ['perfil', 'comparacoes'] },
+];
+
+function tabGroupForRoute(routeId) {
+  return TAB_GROUPS.find((group) => (group.routes ?? group.items)?.includes(routeId)) ?? null;
+}
+
+function groupForRoute(routeId) {
+  for (const group of NAV_GROUPS) {
+    for (const item of group.items) {
+      if (item.type === 'route' && item.id === routeId) return group;
+      if (item.type === 'hub' && item.routes.includes(routeId)) return group;
+    }
+  }
+  return null;
+}
 
 const main = document.getElementById('main');
 const nav = document.getElementById('nav');
 const menuToggle = document.getElementById('menu-toggle');
+const sidebarToggle = document.getElementById('sidebar-toggle');
+const filtersToggle = document.getElementById('filters-toggle');
+const filterbar = document.getElementById('filterbar');
+const filterbarFields = document.getElementById('filterbar-fields');
+const filtersCompact = document.getElementById('filters-compact');
 const scrim = document.getElementById('scrim');
 const baseStateEl = document.getElementById('base-state');
 const lastUpdateEl = document.getElementById('last-update');
@@ -225,16 +314,18 @@ const areaBadgeSlot = document.getElementById('filtro-area-badge');
 const resetButton = document.getElementById('filtro-reset');
 const activeFiltersEl = document.getElementById('active-filters');
 
+const DEFAULT_ROUTE = 'rankings';
 let cleanupView = null;
 let renderToken = 0;
 let competenciasCache = [];
 let startupToastShown = false;
+let lastRenderedRoute = null;
 
 function parseHash() {
   const raw = window.location.hash.replace(/^#\/?/, '');
   const [pathPart, queryPart = ''] = raw.split('?');
   return {
-    route: pathPart || 'visao-geral',
+    route: pathPart || DEFAULT_ROUTE,
     params: new URLSearchParams(queryPart),
   };
 }
@@ -280,28 +371,93 @@ function ensureValidCompetencia() {
 /* --------------------------------------------------------------------------
    Navegação
    -------------------------------------------------------------------------- */
+function navItemHtml(item) {
+  if (item.type === 'hub') {
+    const routeId = item.routes[0];
+    const route = ROUTES[routeId];
+    if (!route) return '';
+    return `<a class="nav-link nav-link-hub" href="${routeHref(routeId)}" data-nav="${routeId}"
+        data-hub="${escapeHtml(item.id)}" title="${escapeHtml(item.label)}">
+      ${icon(item.icon || route.icon)}
+      <span class="nav-label">${escapeHtml(item.label)}</span>
+      <span class="nav-hub-mark" aria-hidden="true">${icon('chevron-right', 'icon icon-xs')}</span>
+    </a>`;
+  }
+  const route = ROUTES[item.id];
+  if (!route) return '';
+  const beta = route.beta ? '<span class="nav-tag">beta</span>' : '';
+  return `<a class="nav-link" href="${routeHref(item.id)}" data-nav="${item.id}" title="${escapeHtml(route.label)}">
+    ${icon(route.icon)}
+    <span class="nav-label">${escapeHtml(route.label)}</span>
+    ${beta}
+  </a>`;
+}
+
 function buildNav() {
   if (!nav) return;
-  nav.innerHTML = NAV_GROUPS.map((group) => `<div class="nav-group">
-    <div class="nav-group-label">${escapeHtml(group.label)}</div>
-    ${group.items.map((id) => {
-      const route = ROUTES[id];
-      if (!route) return '';
-      const beta = route.beta ? '<span class="nav-tag">beta</span>' : '';
-      return `<a class="nav-link" href="${routeHref(id)}" data-nav="${id}">
-        ${icon(route.icon)}
-        <span>${escapeHtml(route.label)}</span>
-        ${beta}
-      </a>`;
-    }).join('')}
-  </div>`).join('');
+  nav.innerHTML = NAV_GROUPS.map((group) => {
+    const collapsed = grupoRecolhido(group.id);
+    const count = group.items.reduce(
+      (total, item) => total + (item.type === 'hub' ? item.routes.length : 1),
+      0,
+    );
+    return `<div class="nav-group" data-nav-group="${group.id}">
+      <button type="button" class="nav-group-toggle" data-group-toggle="${group.id}"
+              aria-expanded="${!collapsed}" aria-controls="nav-group-${group.id}">
+        <span class="nav-group-label">${escapeHtml(group.label)}</span>
+        <span class="nav-group-count" aria-hidden="true">${nInt(count)}</span>
+        <span class="nav-group-rule" aria-hidden="true"></span>
+        <span class="nav-group-chevron" aria-hidden="true">${icon('chevron-right', 'icon icon-xs')}</span>
+      </button>
+      <div class="nav-group-items" id="nav-group-${group.id}"${collapsed ? ' hidden' : ''}>
+        ${group.items.map(navItemHtml).join('')}
+      </div>
+    </div>`;
+  }).join('');
+}
+
+function setGroupDom(id, collapsed) {
+  if (!nav) return;
+  const button = nav.querySelector(`[data-group-toggle="${id}"]`);
+  const items = document.getElementById(`nav-group-${id}`);
+  if (button) button.setAttribute('aria-expanded', String(!collapsed));
+  if (items) items.hidden = collapsed;
+}
+
+function ensureGroupOpenForRoute(routeId) {
+  const group = groupForRoute(routeId);
+  if (!group) return;
+  if (grupoRecolhido(group.id)) {
+    definirGrupoRecolhido(group.id, false);
+    setGroupDom(group.id, false);
+  }
 }
 
 function updateNav(activeId) {
+  const hub = tabGroupForRoute(activeId);
   document.querySelectorAll('.nav-link[data-nav]').forEach((link) => {
-    if (link.dataset.nav === activeId) link.setAttribute('aria-current', 'page');
+    const isDirect = link.dataset.nav === activeId && !link.dataset.hub;
+    const isHub = Boolean(hub && link.dataset.hub === hub.id);
+    const active = Boolean(isDirect || isHub);
+    link.classList.toggle('is-active', active);
+    if (active) link.setAttribute('aria-current', 'page');
     else link.removeAttribute('aria-current');
   });
+}
+
+function hubTabsHtml(routeId) {
+  const group = tabGroupForRoute(routeId);
+  const routes = group?.routes ?? group?.items ?? [];
+  if (!group || routes.length < 2) return '';
+  return `<nav class="hub-tabs" aria-label="Seções de ${escapeHtml(group.label)}">
+    ${routes.map((id) => {
+      const route = ROUTES[id];
+      if (!route) return '';
+      const active = id === routeId;
+      return `<a class="hub-tab${active ? ' is-active' : ''}" href="${routeHref(id)}"
+        data-nav="${id}"${active ? ' aria-current="page"' : ''}>${escapeHtml(route.label)}</a>`;
+    }).join('')}
+  </nav>`;
 }
 
 function navigate(routeId) {
@@ -312,6 +468,42 @@ function navigate(routeId) {
     return;
   }
   window.location.hash = href;
+}
+
+/* --------------------------------------------------------------------------
+   Sidebar recolhível e filtros globais recolhíveis (preferências visuais)
+   -------------------------------------------------------------------------- */
+function applySidebarCollapsed(collapsed, { persist = false } = {}) {
+  document.body.classList.toggle('sidebar-collapsed', collapsed);
+  if (sidebarToggle) {
+    const label = collapsed ? 'Expandir menu lateral' : 'Recolher menu lateral';
+    sidebarToggle.setAttribute('aria-expanded', String(!collapsed));
+    sidebarToggle.setAttribute('aria-label', label);
+    sidebarToggle.setAttribute('title', label);
+  }
+  if (persist) setUiPrefs({ sidebarCollapsed: collapsed });
+}
+
+function setSidebarCollapsed(collapsed) {
+  applySidebarCollapsed(collapsed, { persist: true });
+}
+
+function applyFiltersCollapsed(collapsed, { persist = false } = {}) {
+  if (filterbar) filterbar.classList.toggle('is-collapsed', collapsed);
+  if (filterbarFields) filterbarFields.hidden = collapsed;
+  if (activeFiltersEl) activeFiltersEl.hidden = collapsed;
+  if (filtersCompact) filtersCompact.hidden = !collapsed;
+  if (filtersToggle) {
+    const label = collapsed ? 'Expandir filtros globais' : 'Recolher filtros globais';
+    filtersToggle.setAttribute('aria-expanded', String(!collapsed));
+    filtersToggle.setAttribute('aria-label', label);
+    filtersToggle.setAttribute('title', label);
+  }
+  if (persist) setUiPrefs({ filtersCollapsed: collapsed });
+}
+
+function setFiltersCollapsed(collapsed) {
+  applyFiltersCollapsed(collapsed, { persist: true });
 }
 
 /* --------------------------------------------------------------------------
@@ -391,14 +583,14 @@ function syncAreaControl(route = currentRouteId()) {
   if (areaHelp) {
     if (supported) {
       areaHelp.textContent = info.id === 'todas'
-        ? 'Disponível para os módulos de remuneração, ranking, supersalários e visão geral.'
+        ? 'Disponível para visão geral, remunerações, rankings, concentração e supersalários.'
         : `${info.nota ?? 'Recorte definido pelo mapeamento_ua@1.'} Aplicado apenas onde o endpoint aceita área.`;
       areaHelp.classList.remove('field-help-muted');
     } else {
       const extra = route === 'orgaos'
         ? ' A tela Órgãos e áreas já apresenta o detalhamento de todas as áreas.'
         : '';
-      areaHelp.textContent = `Não se aplica a esta tela: disponível para os módulos de remuneração, ranking e supersalários.${extra}`;
+      areaHelp.textContent = `Não se aplica a esta tela: disponível para remunerações, rankings, concentração e supersalários.${extra}`;
       areaHelp.classList.add('field-help-muted');
     }
   }
@@ -414,7 +606,9 @@ function syncFilterUi() {
   if (competenciaSelect && filters.competencia) competenciaSelect.value = filters.competencia;
   if (conjuntoSelect) conjuntoSelect.value = filters.conjunto;
   syncAreaControl();
-  if (activeFiltersEl) activeFiltersEl.innerHTML = activeFilterChips({ removable: false });
+  const chips = activeFilterChips({ removable: false });
+  if (activeFiltersEl) activeFiltersEl.innerHTML = chips;
+  if (filtersCompact) filtersCompact.innerHTML = chips;
 }
 
 function applyFilterChange(patch, { message = '' } = {}) {
@@ -520,7 +714,7 @@ function notFoundView(routeId) {
   }) + `<section class="panel"><div class="panel-body">
     <div class="shortcut-grid">${modules}</div>
     <div class="state-actions" style="justify-content:flex-start;margin-top:16px">
-      <a class="btn btn-primary" href="${routeHref('visao-geral')}" data-nav="visao-geral">${icon('grid', 'icon icon-sm')} Voltar à visão geral</a>
+      <a class="btn btn-primary" href="${routeHref(DEFAULT_ROUTE)}" data-nav="${DEFAULT_ROUTE}">${icon('trophy', 'icon icon-sm')} Ir para Rankings</a>
     </div>
   </div></section>`;
   crumbPage.textContent = 'Não encontrada';
@@ -538,6 +732,10 @@ function updateCrumb(routeId) {
 async function renderRoute({ focus = false } = {}) {
   const token = ++renderToken;
   const { route, params } = parseHash();
+  if (route !== lastRenderedRoute) {
+    ensureGroupOpenForRoute(route);
+    lastRenderedRoute = route;
+  }
   applyFiltersFromParams(params);
   ensureValidCompetencia();
   syncFilterUi();
@@ -587,6 +785,8 @@ async function renderRoute({ focus = false } = {}) {
     }
 
     cleanupView = typeof maybeCleanup === 'function' ? maybeCleanup : null;
+    const tabs = hubTabsHtml(route);
+    if (tabs) main.insertAdjacentHTML('afterbegin', tabs);
     main.dataset.route = route;
     main.removeAttribute('aria-busy');
     if (focus) {
@@ -615,22 +815,46 @@ function bindEvents() {
     setSidebar(!document.body.classList.contains('sidebar-open'));
   });
 
+  sidebarToggle?.addEventListener('click', () => {
+    setSidebarCollapsed(!document.body.classList.contains('sidebar-collapsed'));
+  });
+
+  filtersToggle?.addEventListener('click', () => {
+    setFiltersCollapsed(!filterbar?.classList.contains('is-collapsed'));
+  });
+
   scrim?.addEventListener('click', closeSidebar);
 
   document.addEventListener('keydown', (event) => {
     if (event.key === 'Escape') closeSidebar();
   });
 
+  nav?.addEventListener('click', (event) => {
+    const toggle = event.target.closest?.('[data-group-toggle]');
+    if (!toggle) return;
+    if (document.body.classList.contains('sidebar-collapsed')) {
+      setSidebarCollapsed(false);
+      return;
+    }
+    const id = toggle.dataset.groupToggle;
+    const collapsed = alternarGrupo(id);
+    setGroupDom(id, collapsed);
+  });
+
   window.addEventListener('hashchange', () => {
+    closeSidebar();
     renderRoute({ focus: true });
   });
 
   document.addEventListener('click', (event) => {
     const link = event.target.closest?.('a[data-nav]');
     if (!link) return;
+    const routeTarget = link.dataset.nav;
+    // Links sem rota explícita (ou âncoras comuns) seguem o href nativamente.
+    if (!routeTarget) return;
     if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
-    navigate(link.dataset.nav);
+    navigate(routeTarget);
   });
 
   competenciaSelect?.addEventListener('change', (event) => {
@@ -679,6 +903,10 @@ async function init() {
   buildConjuntoOptions();
   buildAreaOptions();
   bindEvents();
+
+  const prefs = getUiPrefs();
+  applySidebarCollapsed(prefs.sidebarCollapsed);
+  applyFiltersCollapsed(prefs.filtersCollapsed);
 
   applyFiltersFromParams(parseHash().params);
   syncFilterUi();

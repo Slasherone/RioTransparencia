@@ -61,8 +61,8 @@ export function render(ctx) {
     title: 'Teto constitucional',
     description: 'Comparação indicativa entre o valor bruto e o subsídio do Prefeito vigente na competência. A fonte não informa quais parcelas entram no teto: nenhuma classificação aqui é conclusão jurídica.',
     iconName: 'shield',
-    actions: `<a class="btn btn-sm" href="${routeHref('supersalarios')}" data-nav>${icon('coins', 'icon icon-sm')} Supersalários</a>
-      <a class="btn btn-sm" href="${routeHref('metodologia')}" data-nav>${icon('book', 'icon icon-sm')} Metodologia</a>`,
+    actions: `<a class="btn btn-sm" href="${routeHref('supersalarios')}">${icon('coins', 'icon icon-sm')} Supersalários</a>
+      <a class="btn btn-sm" href="${routeHref('metodologia')}">${icon('book', 'icon icon-sm')} Metodologia</a>`,
   }) + filterContext(filters, {
     note: 'Teto aplicado por tabela de vigência, conforme a competência; nunca um valor único para todo o histórico.',
   });

@@ -1,13 +1,17 @@
 import { api } from '../api.js';
 import { areaApiValue, areaChipHtml, areaInfo, routeHref } from '../state.js';
 import {
+  avisosHtml,
   createAsyncPanel,
+  errorStateHtml,
   filterContext,
   icon,
   kpi,
+  loadingInlineHtml,
   pageHeader,
   provenanceDetails,
 } from '../ui.js';
+import { abrirPerfil } from '../handoff.js';
 import { competenciaLabel, escapeAttr, escapeHtml, money, nInt, pct, truncate } from '../utils.js';
 import { mountChart } from '../components/charts.js';
 import {
@@ -16,6 +20,17 @@ import {
   normalizarConfig,
   openFaixasEditor,
 } from '../components/faixas.js';
+import {
+  ORDENS_DETALHE,
+  TAMANHOS_PAGINA,
+  bindPager,
+  destroyRegistrosTable,
+  mountRegistrosTable,
+  ordemOptionsHtml,
+  pagerHtml,
+  registroColumns,
+  tamanhoOptionsHtml,
+} from '../components/registros.js';
 
 const DESTAQUE_RECORRENCIA = 70;
 
@@ -24,7 +39,7 @@ function faixaTitulo(faixa) {
 }
 
 export function render(ctx) {
-  const { el, filters } = ctx;
+  const { el, filters, navigate } = ctx;
   const competencia = filters?.competencia ?? '';
   const conjunto = filters?.conjunto ?? 'folha_mensal@1';
   const area = areaApiValue(filters?.area);
@@ -35,8 +50,8 @@ export function render(ctx) {
     title: 'Supersalários',
     description: 'Registros de pagamento acima de faixas absolutas de valor bruto, distribuição por tipo de folha e recorrência na série do conjunto. Faixas são filtros analíticos, não limites jurídicos.',
     iconName: 'coins',
-    actions: `<a class="btn btn-sm" href="${routeHref('anomalias')}" data-nav>${icon('activity', 'icon icon-sm')} Anomalias</a>
-      <a class="btn btn-sm" href="${routeHref('metodologia')}" data-nav>${icon('book', 'icon icon-sm')} Metodologia</a>`,
+    actions: `<a class="btn btn-sm" href="${routeHref('anomalias')}">${icon('activity', 'icon icon-sm')} Anomalias</a>
+      <a class="btn btn-sm" href="${routeHref('metodologia')}">${icon('book', 'icon icon-sm')} Metodologia</a>`,
   }) + filterContext(filters, {
     extra: areaChipHtml(filters?.area),
     note: 'Faixas cumulativas: quem está acima de R$ 50 mil também está acima de R$ 20/30/40 mil. Não some as faixas.',
@@ -58,15 +73,26 @@ export function render(ctx) {
     return undefined;
   }
 
-  el.innerHTML += '<div data-region="supersalarios"></div>';
+  el.innerHTML += '<div data-region="supersalarios"></div><div data-region="supersalarios-detalhe" class="supersalarios-detalhe"></div>';
   const region = el.querySelector('[data-region="supersalarios"]');
   const faixasRegion = el.querySelector('[data-region="faixas-config"]');
+  const detalheRegion = el.querySelector('[data-region="supersalarios-detalhe"]');
   let configFaixas = normalizarConfig(null);
   let faixasIndisponiveis = false;
   let disposePanel = null;
   let chartTipo = null;
   let chartRecorrencia = null;
   let destroyed = false;
+  let ultimoPorTipo = [];
+  let detalheAberto = false;
+  let detalhePiso = '';
+  let detalheTipo = '';
+  let detalheBusca = '';
+  let detalheOrdem = 'bruto';
+  let detalheOffset = 0;
+  let detalheLimite = 50;
+  let detalheTable = null;
+  let detalheToken = 0;
 
   const renderFaixasBar = () => {
     if (!faixasRegion) return;
@@ -77,6 +103,7 @@ export function render(ctx) {
         onSaved: (config) => {
           configFaixas = normalizarConfig(config);
           faixasIndisponiveis = false;
+          if (detalheAberto) fecharDetalhe();
           renderFaixasBar();
           mountPanel();
         },
@@ -103,6 +130,7 @@ export function render(ctx) {
 
       const faixas = Array.isArray(data.faixas) ? data.faixas : [];
       const porTipo = Array.isArray(data.por_tipo) ? data.por_tipo : [];
+      ultimoPorTipo = porTipo;
       const recorrencia = data.recorrencia && typeof data.recorrencia === 'object' ? data.recorrencia : null;
       const distribuicao = Array.isArray(recorrencia?.distribuicao) ? recorrencia.distribuicao : [];
       const totalRecorrencia = Number(recorrencia?.matriculas_acima_alguma_vez ?? 0);
@@ -127,7 +155,8 @@ export function render(ctx) {
             value: nInt(faixa.registros),
             sub: `${nInt(faixa.matriculas_distintas)} matrículas distintas · ${pct(faixa.participacao_registros, 2)} dos registros`,
             foot: `<span class="chip chip-muted">Soma ${money(faixa.soma_bruto)}</span>
-              <span class="chip chip-info">${pct(faixa.participacao_soma, 2)} da soma bruta</span>`,
+              <span class="chip chip-info">${pct(faixa.participacao_soma, 2)} da soma bruta</span>
+              <button type="button" class="btn btn-ghost btn-sm" data-faixa-detalhe="${escapeAttr(faixa.limite)}">${icon('users', 'icon icon-xs')} Ver registros</button>`,
           })).join('')}
         </div>
 
@@ -212,6 +241,10 @@ export function render(ctx) {
             </p>
           </div>
         </section>`;
+
+      target.querySelectorAll('[data-faixa-detalhe]').forEach((button) => {
+        button.addEventListener('click', () => abrirDetalhe(button.dataset.faixaDetalhe));
+      });
 
       // Gráfico por tipo de folha (soma bruta acima da menor faixa).
       const tipoOrdenado = [...porTipo].sort((a, b) => Number(b.soma_bruto ?? 0) - Number(a.soma_bruto ?? 0));
@@ -365,6 +398,232 @@ export function render(ctx) {
     disposePanel = createAsyncPanel(region, panelOptions());
   };
 
+  function destroyDetalheTable() {
+    destroyRegistrosTable(detalheTable);
+    detalheTable = null;
+  }
+
+  function fecharDetalhe() {
+    detalheAberto = false;
+    detalheToken += 1;
+    destroyDetalheTable();
+    if (detalheRegion) detalheRegion.innerHTML = '';
+  }
+
+  function loadDetalhe() {
+    if (!detalheAberto || destroyed || !detalheRegion) return;
+    const corpo = detalheRegion.querySelector('[data-sup-corpo]');
+    const resumo = detalheRegion.querySelector('[data-sup-resumo]');
+    const foot = detalheRegion.querySelector('[data-sup-foot]');
+    if (!corpo) return;
+    const token = ++detalheToken;
+    destroyDetalheTable();
+    corpo.innerHTML = loadingInlineHtml('Consultando registros acima do piso…');
+    corpo.setAttribute('aria-busy', 'true');
+    api.postAnalyticsSupersalariosRegistros({
+      competencia,
+      conjunto,
+      piso: detalhePiso,
+      area,
+      tipo_folha: detalheTipo || null,
+      busca: detalheBusca || null,
+      ordem: detalheOrdem,
+      offset: detalheOffset,
+      limite: detalheLimite,
+    })
+      .then((data) => {
+        if (token !== detalheToken || destroyed) return;
+        corpo.removeAttribute('aria-busy');
+        const itens = Array.isArray(data.itens) ? data.itens : [];
+        const total = Math.max(0, Number(data.total ?? itens.length));
+        const totalMatriculas = Math.max(0, Number(data.total_matriculas_distintas ?? 0));
+        const off = Math.max(0, Number(data.offset ?? detalheOffset));
+        const lim = Math.max(1, Number(data.limite ?? detalheLimite));
+        const pisoTexto = data.piso ?? detalhePiso;
+        if (resumo) {
+          resumo.textContent = `A partir de ${money(pisoTexto)} · ${nInt(total)} registros · ${nInt(totalMatriculas)} matrículas distintas`
+            + `${area ? ` · ${areaSelecionada.label}` : ''}`
+            + `${detalheTipo ? ` · tipo ${detalheTipo}` : ''}`
+            + `${detalheBusca ? ' · busca ativa' : ''}`;
+        }
+        if (foot) {
+          foot.textContent = `${competencia} · ${competenciaLabel(competencia)} · piso ${money(pisoTexto)}${area ? ` · área ${areaSelecionada.label}` : ''}`;
+        }
+
+        if (!itens.length) {
+          corpo.innerHTML = `<div class="empty-state" style="padding:28px">
+            <span class="state-icon">${icon('users')}</span>
+            <p class="state-title">Nenhum registro encontrado</p>
+            <p class="state-detail">Nenhum registro atende ao piso${area ? `, à área ${escapeHtml(areaSelecionada.label)}` : ''}${detalheTipo ? `, ao tipo ${escapeHtml(detalheTipo)}` : ''}${detalheBusca ? ' e à busca informada' : ''} nesta página.</p>
+            ${total > 0 ? pagerHtml({ offset: off, limite: lim, total }) : ''}
+            <div style="margin-top:14px">${provenanceDetails(data.envelope, data.avisos)}</div>
+          </div>`;
+          if (total > 0) {
+            bindPager(corpo, {
+              offset: off,
+              limite: lim,
+              total,
+              onChange: (novoOffset) => { detalheOffset = novoOffset; loadDetalhe(); },
+            });
+          }
+          return;
+        }
+
+        corpo.innerHTML = `${avisosHtml(data.avisos)}
+          <div class="callout callout-neutral" style="margin:0 16px 12px">
+            ${icon('info', 'icon icon-sm')}
+            <span>Piso analítico inclusivo <strong>valor bruto ≥ ${money(pisoTexto)}</strong>${area ? ` no recorte de área <strong>${escapeHtml(areaSelecionada.label)}</strong>` : ''}. Não é teto constitucional nem limite jurídico. Clique em uma linha para abrir o <strong>Perfil individual</strong>.</span>
+          </div>
+          <div class="table-host" data-sup-table role="region" aria-label="Registros acima do piso"></div>
+          ${pagerHtml({ offset: off, limite: lim, total })}
+          <div class="panel-body" style="padding-top:12px">
+            ${provenanceDetails(data.envelope, data.avisos)}
+            <p class="analytics-note" style="margin-top:10px">
+              Cada linha é um <strong>registro de pagamento</strong>, não uma pessoa; a mesma matrícula pode aparecer mais de uma vez.
+              O termo de busca fica apenas na memória desta página e não é gravado em URL, armazenamento do navegador ou logs.
+            </p>
+          </div>`;
+
+        bindPager(corpo, {
+          offset: off,
+          limite: lim,
+          total,
+          onChange: (novoOffset) => { detalheOffset = novoOffset; loadDetalhe(); },
+        });
+
+        const host = corpo.querySelector('[data-sup-table]');
+        if (host) {
+          detalheTable = mountRegistrosTable(host, {
+            itens,
+            columns: registroColumns(),
+            ariaLabel: 'Registros acima do piso',
+            onSelect: (item) => abrirPerfil(navigate, item.matricula),
+          });
+        }
+      })
+      .catch((error) => {
+        if (token !== detalheToken || destroyed) return;
+        corpo.removeAttribute('aria-busy');
+        corpo.innerHTML = errorStateHtml(error, { retry: true, unavailable: true });
+        corpo.querySelector('[data-retry]')?.addEventListener('click', loadDetalhe);
+      });
+  }
+
+  function renderDetalheShell() {
+    if (!detalheRegion || !detalheAberto) return;
+    const faixas = [...(configFaixas.faixas.length ? configFaixas.faixas : [detalhePiso])];
+    if (detalhePiso && !faixas.some((f) => Number(f) === Number(detalhePiso))) {
+      faixas.push(detalhePiso);
+    }
+    const tipos = ultimoPorTipo.map((item) => item.tipo_folha).filter(Boolean);
+    if (detalheTipo && !tipos.includes(detalheTipo)) tipos.unshift(detalheTipo);
+    detalheRegion.innerHTML = `<section class="panel detail-panel" data-sup-panel>
+      <div class="panel-head">
+        <div class="panel-title">${icon('users', 'icon icon-sm')} Quem compõe a faixa
+          <span class="panel-sub" data-sup-resumo>${escapeHtml(money(detalhePiso))}</span>
+        </div>
+        <div class="detail-tabs">
+          <button type="button" class="btn btn-ghost btn-sm" data-fechar-detalhe>${icon('close', 'icon icon-xs')} Fechar</button>
+        </div>
+      </div>
+      <div class="analytics-controls">
+        <div class="field">
+          <label for="sup-det-faixa">Faixa</label>
+          <select id="sup-det-faixa" data-sup-faixa>
+            ${faixas.map((faixa) => `<option value="${escapeAttr(faixa)}"${Number(faixa) === Number(detalhePiso) ? ' selected' : ''}>A partir de ${escapeHtml(money(faixa))}</option>`).join('')}
+          </select>
+        </div>
+        <div class="field">
+          <label for="sup-det-tipo">Tipo de folha</label>
+          <select id="sup-det-tipo" data-sup-tipo>
+            <option value="">Todos os tipos</option>
+            ${tipos.map((tipo) => `<option value="${escapeAttr(tipo)}"${tipo === detalheTipo ? ' selected' : ''}>${escapeHtml(tipo)}</option>`).join('')}
+          </select>
+        </div>
+        <div class="field">
+          <label for="sup-det-ordem">Ordenar por</label>
+          <select id="sup-det-ordem" data-sup-ordem>
+            ${ordemOptionsHtml(ORDENS_DETALHE, detalheOrdem)}
+          </select>
+        </div>
+        <div class="field">
+          <label for="sup-det-limite">Tamanho da página</label>
+          <select id="sup-det-limite" data-sup-limite>
+            ${tamanhoOptionsHtml(TAMANHOS_PAGINA, detalheLimite)}
+          </select>
+        </div>
+      </div>
+      <form class="profile-search-form sup-busca" data-sup-busca novalidate>
+        <div class="profile-search-field">
+          <label class="sr-only" for="sup-busca">Buscar por nome, matrícula ou unidade</label>
+          ${icon('search', 'icon icon-sm')}
+          <input id="sup-busca" data-sup-busca-input type="search" maxlength="120"
+                 autocomplete="off" autocapitalize="off" spellcheck="false"
+                 placeholder="Buscar por nome, matrícula ou unidade (opcional)">
+        </div>
+        <button type="submit" class="btn btn-primary btn-sm">${icon('search', 'icon icon-sm')} Buscar</button>
+        <button type="button" class="btn btn-ghost btn-sm" data-sup-limpar>${icon('close', 'icon icon-sm')} Limpar busca</button>
+      </form>
+      <p class="analytics-note sup-busca-note">A busca é local e opcional. O termo não vai para a URL, para o armazenamento do navegador nem para logs; ele é enviado somente no corpo da requisição local.</p>
+      <div data-sup-corpo></div>
+      <div class="panel-foot">
+        <span data-sup-foot>${escapeHtml(competencia)} · piso ${escapeHtml(money(detalhePiso))}</span>
+        <span class="mono">POST /api/analytics/supersalarios/registros</span>
+      </div>
+    </section>`;
+
+    detalheRegion.querySelector('[data-fechar-detalhe]')?.addEventListener('click', fecharDetalhe);
+    detalheRegion.querySelector('[data-sup-faixa]')?.addEventListener('change', (event) => {
+      detalhePiso = event.target.value;
+      detalheOffset = 0;
+      loadDetalhe();
+    });
+    detalheRegion.querySelector('[data-sup-tipo]')?.addEventListener('change', (event) => {
+      detalheTipo = event.target.value || '';
+      detalheOffset = 0;
+      loadDetalhe();
+    });
+    detalheRegion.querySelector('[data-sup-ordem]')?.addEventListener('change', (event) => {
+      detalheOrdem = event.target.value || 'bruto';
+      detalheOffset = 0;
+      loadDetalhe();
+    });
+    detalheRegion.querySelector('[data-sup-limite]')?.addEventListener('change', (event) => {
+      const size = Number(event.target.value);
+      detalheLimite = TAMANHOS_PAGINA.includes(size) ? size : 50;
+      detalheOffset = 0;
+      loadDetalhe();
+    });
+    const form = detalheRegion.querySelector('[data-sup-busca]');
+    const input = detalheRegion.querySelector('[data-sup-busca-input]');
+    form?.addEventListener('submit', (event) => {
+      event.preventDefault();
+      detalheBusca = String(input?.value ?? '').trim();
+      detalheOffset = 0;
+      loadDetalhe();
+    });
+    detalheRegion.querySelector('[data-sup-limpar]')?.addEventListener('click', () => {
+      if (input) input.value = '';
+      detalheBusca = '';
+      detalheOffset = 0;
+      loadDetalhe();
+    });
+  }
+
+  function abrirDetalhe(piso) {
+    if (!detalheRegion) return;
+    detalheAberto = true;
+    detalhePiso = String(piso ?? '');
+    detalheTipo = '';
+    detalheBusca = '';
+    detalheOrdem = 'bruto';
+    detalheOffset = 0;
+    detalheLimite = 50;
+    renderDetalheShell();
+    loadDetalhe();
+    detalheRegion.scrollIntoView({ block: 'start' });
+  }
+
   renderFaixasBar();
   mountPanel();
 
@@ -377,7 +636,10 @@ export function render(ctx) {
       configFaixas = proxima;
       faixasIndisponiveis = false;
       renderFaixasBar();
-      if (mudou) mountPanel();
+      if (mudou) {
+        if (detalheAberto) fecharDetalhe();
+        mountPanel();
+      }
     })
     .catch(() => {
       if (destroyed) return;
@@ -387,7 +649,9 @@ export function render(ctx) {
 
   return () => {
     destroyed = true;
+    detalheToken += 1;
     disposePanel?.();
+    destroyDetalheTable();
     chartTipo?.dispose();
     chartRecorrencia?.dispose();
     chartTipo = null;

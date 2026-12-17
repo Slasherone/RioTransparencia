@@ -3,6 +3,43 @@
 Formato inspirado em Keep a Changelog. Datas em ISO (UTC). O projeto ainda não
 tem release público; as entradas registram marcos internos verificáveis.
 
+## [0.1.0] — 2026-12-17
+
+### Fase 11 — Navegação, rankings paginados e recortes detalhados
+
+Adicionado
+- Portas detalhadas paginadas: `GET /api/analytics/ranking` (`offset`/`total`,
+  tamanho de página 25–500 e ordenação completa), `GET
+  /api/analytics/concentracao/registros` (top 1%/5%/10%, limiar p99/p95/p90,
+  empates incluídos), `POST /api/analytics/supersalarios/registros` (piso,
+  área, tipo de folha, busca local no corpo JSON) e ampliação de
+  `/api/analytics/anomalias/registros` (offset/ordem).
+- `GET /api/analytics/concentracao` aceita `area` opcional (mapeamento_ua@1);
+  Concentração passa a integrar os filtros globais de área.
+- Busca livre local em Supersalários por nome, matrícula ou unidade, sem
+  query string, sem eco em metadados e sem persistência no navegador.
+- Perfil individual exibe `nome` observado mais recente e `nomes_observados`;
+  clique em linhas detalhadas abre o perfil via handoff em memória (sem URL,
+  storage ou logs).
+- Sidebar recolhível em trilho, barra de filtros globais recolhível, grupos
+  expansíveis (Análise/Indivíduo abertos por padrão), destaque de títulos com
+  linha + acento lateral + contador, hubs com abas internas e rota inicial
+  Rankings. Preferências visuais em `localStorage` (`rio:ui:v1`) sem dados
+  pessoais.
+- Tabelas sem altura fixa em `vh`; roving tabindex nas linhas; paginação
+  compartilhada (`components/registros.js`).
+
+Corrigido
+- Links das views que usavam `data-nav` sem valor (atalhos da Visão Geral,
+  Concentração → Distribuição etc.) voltam a navegar corretamente.
+- Remoção do scroll interno fixo que causava sensação de travamento nas
+  tabelas Tabulator.
+
+Testes
+- Novos testes de API para paginação/ordenação, concentração por área,
+  supersalários detalhados e busca sem eco; testes estáticos de links/alturas
+  e E2E Playwright para rota inicial, recolhimento, hubs, perfil e detalhes.
+
 ## [0.1.0] — 2026-12-04
 
 ### Fase 10 — Finalização

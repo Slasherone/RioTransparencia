@@ -25,7 +25,11 @@ export function baseTableOptions({ ariaLabel } = {}) {
   };
 }
 
-/** Torna as linhas alcançáveis por teclado e ativáveis com Enter/Espaço. */
+/**
+ * Torna as linhas alcançáveis por teclado com roving tabindex: a tabela é uma
+ * única parada de Tab; setas/Home/End movem o foco entre linhas e Enter/Espaço
+ * ativam a linha. Evita dezenas de paradas de Tab e saltos de rolagem.
+ */
 export function keyboardRows(table, onChange = null) {
   const tidyHolder = () => {
     const root = table.element;
@@ -54,6 +58,35 @@ export function keyboardRows(table, onChange = null) {
     }
   };
 
+  const setActiveRow = (root, active) => {
+    root.querySelectorAll('.tabulator-row').forEach((row) => {
+      row.tabIndex = row === active ? 0 : -1;
+    });
+  };
+
+  const keydownHandler = (root, row, event) => {
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      if (typeof onChange === 'function') onChange(row, event);
+      else row.click();
+      return;
+    }
+    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
+    const rows = [...root.querySelectorAll('.tabulator-row')];
+    const index = rows.indexOf(row);
+    if (index < 0) return;
+    let next = null;
+    if (event.key === 'ArrowDown') next = rows[Math.min(rows.length - 1, index + 1)];
+    else if (event.key === 'ArrowUp') next = rows[Math.max(0, index - 1)];
+    else if (event.key === 'Home') next = rows[0];
+    else next = rows[rows.length - 1];
+    if (next && next !== row) {
+      event.preventDefault();
+      setActiveRow(root, next);
+      next.focus();
+    }
+  };
+
   const apply = () => {
     const root = table.element;
     if (!root) return;
@@ -61,33 +94,19 @@ export function keyboardRows(table, onChange = null) {
     tidyHolder();
     setTimeout(tidyHolder, 40);
 
-    root.querySelectorAll('.tabulator-row').forEach((row) => {
-      if (row.dataset.kbReady === '1') return;
-      row.dataset.kbReady = '1';
-      row.tabIndex = 0;
-      row.addEventListener('keydown', (event) => {
-        if (event.key === 'Enter' || event.key === ' ') {
-          event.preventDefault();
-          if (typeof onChange === 'function') onChange(row, event);
-          else row.click();
-          return;
-        }
-        if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) {
-          const rows = [...root.querySelectorAll('.tabulator-row')];
-          const index = rows.indexOf(row);
-          if (index < 0) return;
-          let next = null;
-          if (event.key === 'ArrowDown') next = rows[Math.min(rows.length - 1, index + 1)];
-          else if (event.key === 'ArrowUp') next = rows[Math.max(0, index - 1)];
-          else if (event.key === 'Home') next = rows[0];
-          else next = rows[rows.length - 1];
-          if (next && next !== row) {
-            event.preventDefault();
-            next.focus();
-          }
-        }
-      });
+    const rows = [...root.querySelectorAll('.tabulator-row')];
+    if (!rows.length) return;
+    const focused = document.activeElement?.closest?.('.tabulator-row');
+    rows.forEach((row) => {
+      if (row.dataset.kbReady !== '1') {
+        row.dataset.kbReady = '1';
+        row.addEventListener('focus', () => setActiveRow(root, row));
+        row.addEventListener('keydown', (event) => keydownHandler(root, row, event));
+      }
+      row.tabIndex = row === focused ? 0 : -1;
     });
+    if (focused && rows.includes(focused)) return;
+    if (!rows.some((row) => row.tabIndex === 0)) rows[0].tabIndex = 0;
   };
   table.on('tableBuilt', () => {
     apply();

@@ -55,7 +55,10 @@
 
 A suíte cobre ingestão, ETL (T01–T33), metadados, analítica, comparação,
 timeline, IPCA, configurações versionadas, investigações, monitoramento,
-qualidade completa, auditoria ETL, dicionário, linhagem e guardas do frontend.
+qualidade completa, auditoria ETL, dicionário, linhagem, paginação/ordenação e
+detalhes individuais (concentração/supersalários/anomalias), área em
+concentração, nome no Perfil e guardas do frontend (offline, links sem
+`data-nav` solto, tabelas sem altura fixa em `vh`).
 
 O número exato de testes é o reportado pelo `pytest` no momento da execução;
 não há meta de percentual de cobertura configurada (`pytest-cov` é opcional).
@@ -73,8 +76,12 @@ não há meta de percentual de cobertura configurada (`pytest-cov` é opcional).
 
 Os testes E2E sobem a API em thread com uma base sintética e validam:
 navegação principal, qualidade com indicadores, auditoria ETL, dicionário,
-linhagem, registro de indicadores, Copilot desligado e exportação CSV
-(download). Também falham se houver exceção JavaScript (`pageerror`).
+linhagem, registro de indicadores, Copilot desligado, exportação CSV
+(download), rota inicial Rankings, recolhimento de Sidebar/filtros, expansão
+de grupos, hubs/abas, links corrigidos, ordenação/paginação do Ranking, clique
+em linha detalhada → Perfil via handoff em memória (sem matrícula na URL ou
+storage), busca em Supersalários via POST e detalhe de Anomalias. Também falham
+se houver exceção JavaScript (`pageerror`).
 
 Não usam dados reais. A suíte completa (`pytest -q`) inclui os E2E.
 

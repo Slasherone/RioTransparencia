@@ -1,5 +1,6 @@
 import { api } from '../api.js';
 import { routeHref } from '../state.js';
+import { consumirPerfilAlvo } from '../handoff.js';
 import {
   avisosHtml,
   errorStateHtml,
@@ -94,8 +95,8 @@ export function render(ctx) {
     title: 'Perfil individual',
     description: 'Histórico de pagamentos de uma matrícula, com vínculos observados, série de bruto e líquido, resumo e posição por registro. Porta detalhada de uso estritamente local.',
     iconName: 'users',
-    actions: `<a class="btn btn-sm" href="${routeHref('rankings')}" data-nav>${icon('trophy', 'icon icon-sm')} Rankings</a>
-      <a class="btn btn-sm" href="${routeHref('metodologia')}" data-nav>${icon('book', 'icon icon-sm')} Metodologia</a>`,
+    actions: `<a class="btn btn-sm" href="${routeHref('rankings')}">${icon('trophy', 'icon icon-sm')} Rankings</a>
+      <a class="btn btn-sm" href="${routeHref('metodologia')}">${icon('book', 'icon icon-sm')} Metodologia</a>`,
   }) + filterContext(filters, {
     note: 'A competência global não recorta o histórico; o endpoint usa as competências em que a matrícula aparece. O conjunto de folha é aplicado.',
   });
@@ -206,18 +207,25 @@ export function render(ctx) {
     const posicao = data.posicao && typeof data.posicao === 'object' ? data.posicao : null;
     const vinculos = Array.isArray(data.vinculos) ? data.vinculos : [];
     const serie = Array.isArray(data.serie) ? data.serie : [];
+    const nomesObservados = Array.isArray(data.nomes_observados) ? data.nomes_observados : [];
+    const nomeExibido = data.nome ?? 'Nome não informado';
 
     result.innerHTML = `
       ${avisosHtml(data.avisos)}
       <section class="panel">
         <div class="panel-head">
-          <div class="panel-title">${icon('users', 'icon icon-sm')} Matrícula
-            <span class="panel-sub">${nInt(resumo.registros)} registros · ${nInt(resumo.competencias_presentes)} competências</span>
+          <div class="panel-title">${icon('users', 'icon icon-sm')} ${escapeHtml(nomeExibido)}
+            <span class="panel-sub">matrícula ${escapeHtml(data.matricula ?? '—')} · ${nInt(resumo.registros)} registros · ${nInt(resumo.competencias_presentes)} competências</span>
           </div>
           <span class="badge badge-neutral mono">${escapeHtml(data.matricula ?? '—')}</span>
         </div>
         <div class="panel-body">
           ${resumoCards(resumo)}
+          ${nomesObservados.length > 1 ? `<p class="analytics-note" style="margin-top:10px">
+            Nomes observados na janela: ${nomesObservados.map((nome) => escapeHtml(nome)).join(' · ')}. O nome exibido é o mais recente e pode variar entre competências; ele não identifica pessoa nem consolida vínculos.
+          </p>` : `<p class="analytics-note" style="margin-top:10px">
+            Nome observado mais recente na janela; pode variar entre competências e não identifica pessoa nem consolida vínculos.
+          </p>`}
           <div class="callout callout-warn" style="margin-top:14px">
             ${icon('alert', 'icon icon-sm')}
             <span><strong>Matrícula igual não prova mesma pessoa.</strong> O histórico pertence a este identificador funcional. Pessoas podem ter mais de uma matrícula e vínculos podem mudar de unidade; nada é consolidado automaticamente. <strong>Ausência de registro em uma competência não é desligamento confirmado.</strong></span>
@@ -403,7 +411,6 @@ export function render(ctx) {
         ...baseTableOptions({ ariaLabel: 'Série detalhada da matrícula' }),
         layout: 'fitData',
         data: serie,
-        height: '46vh',
         initialSort: [{ column: 'competencia', dir: 'desc' }],
         columns: [
           {
@@ -482,8 +489,16 @@ export function render(ctx) {
     buscar(input?.value);
   });
 
-  mostrarInicial();
-  input?.focus();
+  // Handoff em memória (sem URL/storage): abrir direto no perfil ao clicar
+  // em uma linha das listas detalhadas.
+  const alvoInicial = consumirPerfilAlvo();
+  if (alvoInicial) {
+    if (input) input.value = alvoInicial;
+    buscar(alvoInicial);
+  } else {
+    mostrarInicial();
+    input?.focus();
+  }
 
   return () => {
     requestToken += 1;

@@ -29,7 +29,7 @@ export function render(ctx) {
     title: 'Atualizações',
     description: 'Histórico de tentativas de coleta na fonte oficial: status HTTP, bytes transferidos, tentativas, arquivo resultante e erro, quando houver. Mais recente primeiro.',
     iconName: 'refresh',
-    actions: `<a class="btn btn-sm" href="${routeHref('competencias')}" data-nav>${icon('database', 'icon icon-sm')} Ver competências</a>`,
+    actions: `<a class="btn btn-sm" href="${routeHref('competencias')}">${icon('database', 'icon icon-sm')} Ver competências</a>`,
   }) + '<div data-region="conteudo"></div>';
 
   const region = el.querySelector('[data-region="conteudo"]');
@@ -92,7 +92,6 @@ export function render(ctx) {
         table = new window.Tabulator(host, {
           ...baseTableOptions(),
           data: itens,
-          height: '56vh',
           initialSort: [{ column: 'id', dir: 'desc' }],
           columns: [
             { title: '#', field: 'id', width: 62, hozAlign: 'right', headerHozAlign: 'right', sorter: 'number', formatter: (cell) => `<span class="mono" style="color:var(--text-mute)">${nInt(cell.getValue())}</span>` },

@@ -22,13 +22,23 @@ import {
   truncate,
 } from '../utils.js';
 import { mountChart } from '../components/charts.js';
-import { baseTableOptions, destroyTable, keyboardRows } from '../components/tables.js';
+import { abrirPerfil } from '../handoff.js';
+import {
+  ORDENS_ANOMALIA,
+  TAMANHOS_PAGINA,
+  bindPager,
+  destroyRegistrosTable,
+  mountRegistrosTable,
+  ordemOptionsHtml,
+  pagerHtml,
+  registroColumns,
+  tamanhoOptionsHtml,
+} from '../components/registros.js';
 
 const METODOS = [
   { id: 'iqr', label: 'IQR (intervalo interquartil)', padrao: 1.5 },
   { id: 'zscore', label: 'Z-score (média e desvio-padrão)', padrao: 3 },
 ];
-const LIMITES_DETALHE = [50, 100, 200, 500];
 
 const CRITERIOS = {
   iqr_acima: 'IQR · acima do limite superior',
@@ -51,7 +61,7 @@ function criterioBadge(criterio) {
 }
 
 export function render(ctx) {
-  const { el, filters, params } = ctx;
+  const { el, filters, params, navigate } = ctx;
   const competencia = filters?.competencia ?? '';
   const conjunto = filters?.conjunto ?? 'folha_mensal@1';
 
@@ -67,8 +77,8 @@ export function render(ctx) {
     title: 'Anomalias',
     description: 'Outliers estatísticos de valor bruto por IQR ou z-score, com a referência usada e a distinção entre as duas caudas. Outlier é sinal estatístico, nunca irregularidade comprovada.',
     iconName: 'activity',
-    actions: `<a class="btn btn-sm" href="${routeHref('supersalarios')}" data-nav>${icon('coins', 'icon icon-sm')} Supersalários</a>
-      <a class="btn btn-sm" href="${routeHref('metodologia')}" data-nav>${icon('book', 'icon icon-sm')} Metodologia</a>`,
+    actions: `<a class="btn btn-sm" href="${routeHref('supersalarios')}">${icon('coins', 'icon icon-sm')} Supersalários</a>
+      <a class="btn btn-sm" href="${routeHref('metodologia')}">${icon('book', 'icon icon-sm')} Metodologia</a>`,
   }) + filterContext(filters, {
     note: 'O método e o limiar alteram a referência; eles ficam na URL e nos filtros exibidos.',
   });
@@ -123,9 +133,15 @@ export function render(ctx) {
       </div>
       <div class="analytics-controls">
         <div class="field">
-          <label for="anomalia-detalhe-limite">Quantidade</label>
+          <label for="anomalia-detalhe-limite">Tamanho da página</label>
           <select id="anomalia-detalhe-limite" data-detalhe-limite>
-            ${LIMITES_DETALHE.map((n) => `<option value="${n}" ${n === 50 ? 'selected' : ''}>${n} registros</option>`).join('')}
+            ${tamanhoOptionsHtml(TAMANHOS_PAGINA, 50)}
+          </select>
+        </div>
+        <div class="field">
+          <label for="anomalia-detalhe-ordem">Ordenar por</label>
+          <select id="anomalia-detalhe-ordem" data-detalhe-ordem>
+            ${ordemOptionsHtml(ORDENS_ANOMALIA, 'desvio')}
           </select>
         </div>
         <button type="button" class="btn btn-primary btn-sm" data-carregar-detalhe>
@@ -140,6 +156,7 @@ export function render(ctx) {
   const limiarInput = el.querySelector('[data-limiar]');
   const aplicarButton = el.querySelector('[data-aplicar]');
   const detalheLimite = el.querySelector('[data-detalhe-limite]');
+  const detalheOrdem = el.querySelector('[data-detalhe-ordem]');
   const detalheButton = el.querySelector('[data-carregar-detalhe]');
   const detalheEstado = el.querySelector('[data-detalhe-estado]');
   const detalheRegion = el.querySelector('[data-region="anomalias-detalhe"]');
@@ -151,6 +168,8 @@ export function render(ctx) {
   let chart = null;
   let detalheTable = null;
   let detalheRequest = 0;
+  let detalheOffset = 0;
+  let detalheOrdemAtual = 'desvio';
 
   const urlParams = () => updateRouteQuery('anomalias', { metodo, limiar });
   urlParams();
@@ -174,9 +193,10 @@ export function render(ctx) {
   };
 
   const destroyDetail = () => {
-    destroyTable(detalheTable);
+    destroyRegistrosTable(detalheTable);
     detalheTable = null;
     detalheRequest += 1;
+    detalheOffset = 0;
     if (detalheEstado) detalheEstado.textContent = 'Nenhum registro individual foi carregado.';
   };
 
@@ -385,69 +405,86 @@ export function render(ctx) {
     if (!detalheRegion) return;
     const limite = Number(detalheLimite?.value ?? 50);
     const requestId = ++detalheRequest;
-    destroyTable(detalheTable);
+    destroyRegistrosTable(detalheTable);
     detalheTable = null;
     detalheRegion.innerHTML = loadingInlineHtml('Consultando registros individuais…');
     detalheRegion.setAttribute('aria-busy', 'true');
     if (detalheEstado) detalheEstado.textContent = 'Consultando a porta detalhada…';
 
-    api.getAnalyticsAnomaliasRegistros({ competencia, conjunto, metodo, limiar, limite })
+    api.getAnalyticsAnomaliasRegistros({
+      competencia,
+      conjunto,
+      metodo,
+      limiar,
+      limite,
+      offset: detalheOffset,
+      ordem: detalheOrdemAtual,
+    })
       .then((data) => {
         if (requestId !== detalheRequest) return;
         detalheRegion.removeAttribute('aria-busy');
         const itens = Array.isArray(data.itens) ? data.itens : [];
+        const total = Math.max(0, Number(data.total_outliers ?? itens.length));
+        const off = Math.max(0, Number(data.offset ?? detalheOffset));
+        const lim = Math.max(1, Number(data.limite ?? limite));
         if (!itens.length) {
-          detalheRegion.innerHTML = emptyStateHtml({
+          detalheRegion.innerHTML = `${emptyStateHtml({
             title: 'Nenhum outlier individual',
-            detail: 'A consulta não retornou registros para o método, o limiar e a competência selecionados.',
+            detail: 'A consulta não retornou registros para esta página, método, limiar e competência.',
             iconName: 'activity',
-            hint: 'O resumo agregado continua válido; ajuste o limiar para ampliar a marcação.',
-          });
+            hint: 'O resumo agregado continua válido; ajuste o limiar ou a página.',
+          })}
+          ${total > 0 ? pagerHtml({ offset: off, limite: lim, total, unidade: 'outliers' }) : ''}
+          <div class="panel-body" style="padding-top:0">${provenanceDetails(data.envelope, data.avisos)}</div>`;
+          if (total > 0) {
+            bindPager(detalheRegion, {
+              offset: off,
+              limite: lim,
+              total,
+              onChange: (novoOffset) => { detalheOffset = novoOffset; loadDetail(); },
+            });
+          }
           if (detalheEstado) detalheEstado.textContent = '0 registros individuais retornados.';
           return;
         }
 
         detalheRegion.innerHTML = `
           <div class="table-host" data-detalhe-table role="region" aria-label="Registros individuais marcados como outliers"></div>
+          ${pagerHtml({ offset: off, limite: lim, total, unidade: 'outliers' })}
           <div class="panel-foot">
-            <span>${nInt(data.retornados)} de ${nInt(data.total_outliers)} outliers · limite de ${nInt(limite)} registros</span>
+            <span>${nInt(data.retornados)} registros nesta página de ${nInt(total)} outliers · página de ${nInt(lim)}</span>
             <span class="mono">GET /api/analytics/anomalias/registros</span>
           </div>
           <div class="panel-body" style="padding-top:12px">
             ${provenanceDetails(data.envelope, data.avisos)}
+            <p class="analytics-note" style="margin-top:10px">
+              Cada linha é um <strong>registro de pagamento</strong>, não uma pessoa. Clique em uma linha para abrir o <strong>Perfil individual</strong>.
+            </p>
           </div>`;
 
-        const host = detalheRegion.querySelector('[data-detalhe-table]');
-        detalheTable = new window.Tabulator(host, {
-          ...baseTableOptions({ ariaLabel: 'Registros individuais marcados como outliers' }),
-          layout: 'fitData',
-          data: itens,
-          height: '52vh',
-          initialSort: [{ column: 'posicao', dir: 'asc' }],
-          columns: [
-            { title: '#', field: 'posicao', width: 58, hozAlign: 'right', headerHozAlign: 'right', sorter: 'number', formatter: (cell) => `<span class="mono" style="color:var(--text-mute)">${nInt(cell.getValue())}</span>` },
-            { title: 'Nome', field: 'nome', minWidth: 190, formatter: (cell) => `<span class="cell-main">${escapeHtml(cell.getValue() ?? '—')}</span>` },
-            { title: 'Matrícula', field: 'matricula', width: 120, formatter: (cell) => `<span class="mono">${escapeHtml(cell.getValue() ?? '—')}</span>` },
-            {
-              title: 'Unidade',
-              field: 'sigla_ua',
-              minWidth: 160,
-              formatter: (cell) => {
-                const value = cell.getValue();
-                return value ? `<span title="${escapeAttr(value)}">${escapeHtml(truncate(value, 42))}</span>` : '—';
-              },
-            },
-            { title: 'Tipo de folha', field: 'tipo_folha', minWidth: 148, formatter: (cell) => `<span class="mono" style="font-size:11px">${escapeHtml(cell.getValue() ?? '—')}</span>` },
-            { title: 'Bruto', field: 'valor_bruto', width: 124, hozAlign: 'right', headerHozAlign: 'right', formatter: (cell) => money(cell.getValue()) },
-            { title: 'Limite aplicado', field: 'limite_aplicado', width: 132, hozAlign: 'right', headerHozAlign: 'right', formatter: (cell) => money(cell.getValue()) },
-            { title: 'Desvio', field: 'desvio', width: 112, hozAlign: 'right', headerHozAlign: 'right', formatter: (cell) => money(cell.getValue()) },
-            { title: 'Critério', field: 'criterio', minWidth: 180, headerSort: false, formatter: (cell) => criterioBadge(cell.getValue()) },
-            { title: 'Reg. na chave', field: 'registros_na_chave', width: 118, hozAlign: 'right', headerHozAlign: 'right', sorter: 'number', formatter: (cell) => nInt(cell.getValue()) },
-          ],
+        bindPager(detalheRegion, {
+          offset: off,
+          limite: lim,
+          total,
+          onChange: (novoOffset) => { detalheOffset = novoOffset; loadDetail(); },
         });
-        keyboardRows(detalheTable);
+
+        const host = detalheRegion.querySelector('[data-detalhe-table]');
+        if (!host) return;
+        detalheTable = mountRegistrosTable(host, {
+          itens,
+          ariaLabel: 'Registros individuais marcados como outliers',
+          columns: registroColumns({
+            extras: [
+              { title: 'Limite aplicado', field: 'limite_aplicado', width: 132, hozAlign: 'right', headerHozAlign: 'right', headerSort: false, formatter: (cell) => money(cell.getValue()) },
+              { title: 'Desvio', field: 'desvio', width: 112, hozAlign: 'right', headerHozAlign: 'right', headerSort: false, formatter: (cell) => money(cell.getValue()) },
+              { title: 'Critério', field: 'criterio', minWidth: 190, headerSort: false, formatter: (cell) => criterioBadge(cell.getValue()) },
+            ],
+          }),
+          onSelect: (item) => abrirPerfil(navigate, item.matricula),
+        });
         if (detalheEstado) {
-          detalheEstado.textContent = `${nInt(data.retornados)} de ${nInt(data.total_outliers)} registros individuais carregados.`;
+          detalheEstado.textContent = `${nInt(data.retornados)} de ${nInt(total)} registros individuais carregados.`;
         }
       })
       .catch((error) => {
@@ -488,8 +525,17 @@ export function render(ctx) {
       aplicar();
     }
   });
-  detalheButton?.addEventListener('click', loadDetail);
+  detalheButton?.addEventListener('click', () => {
+    detalheOffset = 0;
+    loadDetail();
+  });
   detalheLimite?.addEventListener('change', () => {
+    detalheOffset = 0;
+    if (detalheTable) loadDetail();
+  });
+  detalheOrdem?.addEventListener('change', () => {
+    detalheOrdemAtual = detalheOrdem?.value || 'desvio';
+    detalheOffset = 0;
     if (detalheTable) loadDetail();
   });
 
@@ -500,7 +546,7 @@ export function render(ctx) {
     disposePanel?.();
     chart?.dispose();
     chart = null;
-    destroyTable(detalheTable);
+    destroyRegistrosTable(detalheTable);
     detalheTable = null;
     detalheRequest += 1;
   };

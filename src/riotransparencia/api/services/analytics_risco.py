@@ -17,11 +17,15 @@ from riotransparencia.api.schemas import (
     AnomaliasResponse,
     Recorrencia,
     RecorrenciaFaixa,
+    RegistroDetalhadoItem,
     SupersalarioFaixa,
+    SupersalariosRegistrosResponse,
     SupersalariosResponse,
     SupersalarioTipo,
 )
 from riotransparencia.api.services.analytics_common import (
+    _ORDEM_ANOMALIAS,
+    _ORDEM_RANKING,
     _RE_LIMITE,
     FAIXAS_ANOMALIA_VALOR,
     FAIXAS_SUPERSALARIO_PADRAO,
@@ -287,6 +291,209 @@ class AnalyticsRiscoMixin:
             avisos=avisos,
         )
 
+    # --------------------------------- 8b) supersalários detalhados (D023)
+    @_resiliente
+    def supersalarios_registros(
+        self,
+        competencia: str,
+        conjunto: str | None,
+        piso: str,
+        area: str | None = None,
+        tipo_folha: str | None = None,
+        busca: str | None = None,
+        ordem: str = "bruto",
+        offset: int = 0,
+        limite: int = 50,
+    ) -> SupersalariosRegistrosResponse:
+        """**Porta detalhada (D023):** registros com ``valor_bruto >= piso``.
+
+        A busca livre é recebida no corpo JSON (nunca em query string) e não é
+        devolvida em metadados da resposta.
+        """
+        competencia = self._validar_competencia(competencia)
+        conjunto_id, conjunto_versao = self._resolver_conjunto(conjunto)
+        valor_piso = self._parse_piso_supersalario(piso)
+        area = self._validar_area(area)
+        if ordem not in _ORDEM_RANKING:
+            raise ParametroInvalido(f"ordem desconhecida: {ordem!r}.", campo="ordem")
+        if not 1 <= limite <= 500:
+            raise ParametroInvalido("limite deve estar entre 1 e 500.", campo="limite")
+        if offset < 0:
+            raise ParametroInvalido("offset deve ser maior ou igual a 0.", campo="offset")
+        tipo = (tipo_folha or "").strip() or None
+        if tipo is not None and len(tipo) > 200:
+            raise ParametroInvalido("tipo_folha deve ter no máximo 200 caracteres.", campo="tipo_folha")
+        termo = (busca or "").strip() or None
+        if termo is not None and len(termo) > 120:
+            raise ParametroInvalido("busca deve ter no máximo 120 caracteres.", campo="busca")
+        chave = (
+            "supersalarios-registros",
+            competencia,
+            conjunto_id,
+            conjunto_versao,
+            str(valor_piso),
+            area,
+            tipo,
+            termo,
+            ordem,
+            offset,
+            limite,
+        )
+        return self._cache.get_or_set(
+            chave,
+            lambda: self._calcular_supersalarios_registros(
+                competencia,
+                conjunto_id,
+                conjunto_versao,
+                valor_piso,
+                area,
+                tipo,
+                termo,
+                ordem,
+                offset,
+                limite,
+            ),
+        )
+
+    def _parse_piso_supersalario(self, piso: str) -> Decimal:
+        texto = str(piso or "").strip()
+        if not texto or _RE_LIMITE.match(texto) is None:
+            raise ParametroInvalido(
+                "piso inválido: use um valor absoluto como 20000 ou 20000.50.",
+                campo="piso",
+            )
+        valor = Decimal(texto)
+        if not valor.is_finite() or valor <= 0 or valor > Decimal(1000000000):
+            raise ParametroInvalido(
+                f"piso fora do intervalo permitido: {texto!r}.", campo="piso"
+            )
+        return valor
+
+    def _calcular_supersalarios_registros(
+        self,
+        competencia: str,
+        conjunto_id: str,
+        conjunto_versao: int,
+        piso: Decimal,
+        area: str | None,
+        tipo_folha: str | None,
+        busca: str | None,
+        ordem: str,
+        offset: int,
+        limite: int,
+    ) -> SupersalariosRegistrosResponse:
+        filtro_area = _condicao_area(area)
+        filtros: list[str] = []
+        parametros_base: list[Any] = [conjunto_id, conjunto_versao, int(competencia), piso]
+        if tipo_folha:
+            filtros.append(" AND tipo_folha = ?")
+            parametros_base.append(tipo_folha)
+        if busca:
+            filtros.append(
+                " AND ("
+                "contains(lower(COALESCE(nome, '')), lower(?)) "
+                "OR contains(COALESCE(matricula, ''), ?) "
+                "OR contains(lower(COALESCE(sigla_ua, '')), lower(?))"
+                ")"
+            )
+            parametros_base.extend([busca, busca, busca])
+        filtros_sql = "".join(filtros)
+        base_cte = f"""
+            WITH base AS MATERIALIZED (
+                SELECT nome, matricula, sigla_ua, tipo_folha,
+                       valor_bruto, valor_liquido, registros_na_chave, source_line
+                  FROM v_folha_conjunto
+                 WHERE conjunto_id = ? AND conjunto_versao = ? AND competencia = ?
+                   AND valor_bruto >= ?{filtro_area}{filtros_sql}
+            )
+        """
+        contagem = self.session.query(
+            base_cte + " SELECT count(*) AS total, "
+            "count(DISTINCT matricula) AS matriculas FROM base",
+            parametros_base,
+        )[0]
+        total = int(contagem[0])
+        total_matriculas = int(contagem[1])
+
+        itens: list[RegistroDetalhadoItem] = []
+        if total > 0:
+            sql = base_cte + f"""
+                SELECT nome, matricula, sigla_ua, tipo_folha,
+                       valor_bruto, valor_liquido, registros_na_chave
+                  FROM base
+                 ORDER BY {_ORDEM_RANKING[ordem]}, source_line
+                 LIMIT ? OFFSET ?
+            """
+            linhas = self.session.query(
+                sql, [*parametros_base, int(limite), int(offset)]
+            )
+            itens = [
+                RegistroDetalhadoItem(
+                    posicao=offset + posicao,
+                    nome=str(item[0]),
+                    matricula=str(item[1]),
+                    sigla_ua=str(item[2]),
+                    tipo_folha=str(item[3]),
+                    valor_bruto=_money(item[4]) or "0",
+                    valor_liquido=_money(item[5]) or "0",
+                    registros_na_chave=int(item[6]),
+                )
+                for posicao, item in enumerate(linhas, start=1)
+            ]
+
+        piso_texto = _money(piso) or "0"
+        avisos: list[str] = []
+        if total == 0:
+            avisos.append(f"sem_registros_acima_do_piso:{piso_texto}")
+        avisos.extend(self._avisos_area(area))
+
+        envelope = self._envelope(
+            [competencia],
+            (conjunto_id, conjunto_versao),
+            {
+                "competencia": competencia,
+                "conjunto": conjunto_id,
+                "conjunto_versao": conjunto_versao,
+                "piso": piso_texto,
+                "tipo_folha": tipo_folha,
+                "busca_aplicada": bool(busca),
+                "offset": offset,
+                "limite": limite,
+                "ordem": ordem,
+                **self._filtros_mapeamento(area),
+            },
+            [
+                (
+                    "PORTA DETALHADA (D023): expõe nome e matrícula. Uso apenas local; "
+                    "não deve ser consumida pelo Rio Copilot nem por exportações agregadas."
+                ),
+                (
+                    "piso é filtro analítico (valor_bruto >= piso), não limite "
+                    "jurídico nem o teto constitucional."
+                ),
+                (
+                    "um item é um registro de pagamento, não uma pessoa; a mesma "
+                    "matrícula pode aparecer mais de uma vez (multiplicidade preservada, D027)."
+                ),
+                (
+                    "a busca livre é local e não é devolvida em metadados; quando "
+                    "informada, restringe por nome, matrícula ou unidade."
+                ),
+                "remuneração elevada não é irregularidade (AGENTS.md §4).",
+            ],
+        )
+        return SupersalariosRegistrosResponse(
+            competencia=competencia,
+            piso=piso_texto,
+            total=total,
+            total_matriculas_distintas=total_matriculas,
+            offset=offset,
+            limite=limite,
+            itens=itens,
+            envelope=envelope,
+            avisos=avisos,
+        )
+
     # ----------------------------------------------------- 9) anomalias (agregada)
     @_resiliente
     def anomalias(
@@ -544,6 +751,8 @@ class AnalyticsRiscoMixin:
         metodo: str,
         limiar: float | None,
         limite: int,
+        offset: int = 0,
+        ordem: str = "desvio",
     ) -> AnomaliasRegistrosResponse:
         """Registros marcados por IQR/z-score — **porta detalhada** (D023)."""
         competencia = self._validar_competencia(competencia)
@@ -552,6 +761,10 @@ class AnalyticsRiscoMixin:
             raise ParametroInvalido(f"método desconhecido: {metodo!r}.", campo="metodo")
         if not 1 <= limite <= 500:
             raise ParametroInvalido("limite deve estar entre 1 e 500.", campo="limite")
+        if offset < 0:
+            raise ParametroInvalido("offset deve ser maior ou igual a 0.", campo="offset")
+        if ordem not in _ORDEM_ANOMALIAS:
+            raise ParametroInvalido(f"ordem desconhecida: {ordem!r}.", campo="ordem")
         corte = self._parse_limiar(metodo, limiar)
         chave = (
             "anomalias-registros",
@@ -561,11 +774,20 @@ class AnalyticsRiscoMixin:
             metodo,
             corte,
             limite,
+            offset,
+            ordem,
         )
         return self._cache.get_or_set(
             chave,
             lambda: self._calcular_anomalias_registros(
-                competencia, conjunto_id, conjunto_versao, metodo, corte, limite
+                competencia,
+                conjunto_id,
+                conjunto_versao,
+                metodo,
+                corte,
+                limite,
+                offset,
+                ordem,
             ),
         )
 
@@ -577,6 +799,8 @@ class AnalyticsRiscoMixin:
         metodo: str,
         limiar: Decimal,
         limite: int,
+        offset: int = 0,
+        ordem: str = "desvio",
     ) -> AnomaliasRegistrosResponse:
         if metodo == "iqr":
             limites_sql = (
@@ -588,10 +812,10 @@ class AnalyticsRiscoMixin:
                 "media - ? * desvio AS limite_inferior, "
                 "media + ? * desvio AS limite_superior"
             )
-        sql = f"""
-            WITH base AS (
+        cte = f"""
+            WITH base AS MATERIALIZED (
                 SELECT nome, matricula, sigla_ua, tipo_folha, valor_bruto,
-                       registros_na_chave, source_line
+                       valor_liquido, registros_na_chave, source_line
                   FROM v_folha_conjunto
                  WHERE conjunto_id = ? AND conjunto_versao = ? AND competencia = ?
             ),
@@ -607,7 +831,7 @@ class AnalyticsRiscoMixin:
             ),
             marcado AS (
                 SELECT b.nome, b.matricula, b.sigla_ua, b.tipo_folha, b.valor_bruto,
-                       b.registros_na_chave, b.source_line,
+                       b.valor_liquido, b.registros_na_chave, b.source_line,
                        l.limite_inferior, l.limite_superior,
                        (b.valor_bruto < l.limite_inferior) AS abaixo,
                        (b.valor_bruto > l.limite_superior) AS acima
@@ -615,17 +839,24 @@ class AnalyticsRiscoMixin:
                  WHERE b.valor_bruto < l.limite_inferior
                     OR b.valor_bruto > l.limite_superior
             )
-            SELECT nome, matricula, sigla_ua, tipo_folha, valor_bruto,
+        """
+        total_outliers = int(
+            self.session.query(
+                cte + " SELECT count(*) FROM marcado",
+                [conjunto_id, conjunto_versao, int(competencia), limiar, limiar],
+            )[0][0]
+        )
+        sql = cte + f"""
+            SELECT nome, matricula, sigla_ua, tipo_folha, valor_bruto, valor_liquido,
                    registros_na_chave,
                    CASE WHEN acima THEN ? ELSE ? END AS criterio,
                    CASE WHEN acima THEN limite_superior ELSE limite_inferior END
                        AS limite_aplicado,
                    CASE WHEN acima THEN valor_bruto - limite_superior
-                        ELSE limite_inferior - valor_bruto END AS desvio,
-                   count(*) OVER () AS total_outliers
+                        ELSE limite_inferior - valor_bruto END AS desvio
               FROM marcado
-             ORDER BY desvio DESC, valor_bruto DESC, source_line
-             LIMIT ?
+             ORDER BY {_ORDEM_ANOMALIAS[ordem]}, source_line
+             LIMIT ? OFFSET ?
         """
         parametros = [
             conjunto_id,
@@ -636,21 +867,22 @@ class AnalyticsRiscoMixin:
             f"{metodo}_acima",
             f"{metodo}_abaixo",
             limite,
+            offset,
         ]
         linhas = self.session.query(sql, parametros)
-        total_outliers = int(linhas[0][9]) if linhas else 0
         itens = [
             AnomaliaRegistroItem(
-                posicao=posicao,
+                posicao=offset + posicao,
                 nome=str(linha[0]),
                 matricula=str(linha[1]),
                 sigla_ua=str(linha[2]),
                 tipo_folha=str(linha[3]),
                 valor_bruto=_money(linha[4]) or "0",
-                registros_na_chave=int(linha[5]),
-                criterio=str(linha[6]),  # type: ignore[arg-type]
-                limite_aplicado=_money(linha[7]) or "0",
-                desvio=_money(linha[8]) or "0",
+                valor_liquido=_money(linha[5]) or "0",
+                registros_na_chave=int(linha[6]),
+                criterio=str(linha[7]),  # type: ignore[arg-type]
+                limite_aplicado=_money(linha[8]) or "0",
+                desvio=_money(linha[9]) or "0",
             )
             for posicao, linha in enumerate(linhas, start=1)
         ]
@@ -669,6 +901,9 @@ class AnalyticsRiscoMixin:
                 "metodo": metodo,
                 "limiar": float(limiar),
                 "limite": limite,
+                "offset": offset,
+                "ordem": ordem,
+                "total_outliers": total_outliers,
             },
             [
                 (
@@ -681,8 +916,8 @@ class AnalyticsRiscoMixin:
                     "em mais de uma posição (multiplicidade de chave preservada, D027)."
                 ),
                 (
-                    "posição é a ordem por distância além do limite e valor bruto entre os "
-                    "outliers; não é ranking de pessoas."
+                    "posição segue a ordenação escolhida (padrão: distância além do "
+                    "limite e valor bruto entre os outliers); não é ranking de pessoas."
                 ),
                 "outlier estatístico não é irregularidade (AGENTS.md §4).",
                 (
@@ -696,6 +931,9 @@ class AnalyticsRiscoMixin:
             limiar=float(limiar),
             total_outliers=total_outliers,
             retornados=len(itens),
+            offset=offset,
+            limite=limite,
+            ordem=ordem,
             itens=itens,
             envelope=envelope,
             avisos=avisos,

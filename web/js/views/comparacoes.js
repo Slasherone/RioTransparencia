@@ -45,8 +45,8 @@ export function render(ctx) {
     title: 'Comparações',
     description: 'Comparação contextual de uma matrícula com o grupo do órgão, da área ou da Prefeitura e linha do tempo dos eventos observados. Sem nome de pessoa e sem persistir o identificador.',
     iconName: 'scale',
-    actions: `<a class="btn btn-sm" href="${routeHref('rankings')}" data-nav>${icon('trophy', 'icon icon-sm')} Rankings</a>
-      <a class="btn btn-sm" href="${routeHref('metodologia')}" data-nav>${icon('book', 'icon icon-sm')} Metodologia</a>`,
+    actions: `<a class="btn btn-sm" href="${routeHref('rankings')}">${icon('trophy', 'icon icon-sm')} Rankings</a>
+      <a class="btn btn-sm" href="${routeHref('metodologia')}">${icon('book', 'icon icon-sm')} Metodologia</a>`,
   }) + filterContext(filters, {
     note: 'A comparação usa a competência global; a linha do tempo percorre as competências em que a matrícula aparece.',
   });
@@ -123,10 +123,10 @@ export function render(ctx) {
         </div>
         <div class="panel-body">
           <div class="comparacao-links">
-            <a class="btn btn-sm" href="${routeHref('perfil')}" data-nav title="Abrir o perfil individual (a matrícula não é colocada na URL)">
+            <a class="btn btn-sm" href="${routeHref('perfil')}" title="Abrir o perfil individual (a matrícula não é colocada na URL)">
               ${icon('users', 'icon icon-sm')} Perfil individual
             </a>
-            <a class="btn btn-sm" href="${routeHref('rankings')}" data-nav>${icon('trophy', 'icon icon-sm')} Rankings</a>
+            <a class="btn btn-sm" href="${routeHref('rankings')}">${icon('trophy', 'icon icon-sm')} Rankings</a>
             <button type="button" class="btn btn-sm btn-ghost" data-limpar>${icon('refresh', 'icon icon-sm')} Limpar busca</button>
           </div>
           <p class="analytics-note" style="margin-top:10px">

@@ -49,7 +49,7 @@ export function render(ctx) {
     title: 'Rio Copilot',
     description: 'Assistente opcional e local. Ele escolhe ferramentas de leitura agregada; o backend calcula os números. Nenhum nome, matrícula ou valor individual é enviado ao modelo.',
     iconName: 'activity',
-    actions: `<a class="btn btn-sm" href="${routeHref('indicadores')}" data-nav>${icon('book', 'icon icon-sm')} Indicadores</a>`,
+    actions: `<a class="btn btn-sm" href="${routeHref('indicadores')}">${icon('book', 'icon icon-sm')} Indicadores</a>`,
   }) + '<div data-region="status"></div><div data-region="chat" style="margin-top:14px"></div>';
 
   const statusRegion = el.querySelector('[data-region="status"]');
@@ -159,7 +159,7 @@ export function render(ctx) {
             <div class="panel-title">${icon('shield', 'icon icon-sm')} Configuração local
               <span class="panel-sub">${ativo ? '<span class="badge badge-ok">ativo</span>' : '<span class="badge badge-neutral">desligado</span>'} · versão ${escapeHtml(status?.versao ?? 0)}</span>
             </div>
-            <a class="btn btn-ghost btn-sm" href="${routeHref('metodologia')}" data-nav>${icon('book', 'icon icon-sm')} Metodologia</a>
+            <a class="btn btn-ghost btn-sm" href="${routeHref('metodologia')}">${icon('book', 'icon icon-sm')} Metodologia</a>
           </div>
           <div class="panel-body">
             <div class="callout" style="margin:0 0 14px">

@@ -141,7 +141,7 @@ export function render(ctx) {
     title: 'Competências',
     description: 'As competências oficiais preservadas localmente, com tamanho, hash, origem e resultado da inspeção. Clique em uma linha para ver o detalhe completo.',
     iconName: 'database',
-    actions: `<a class="btn btn-sm" href="${routeHref('atualizacoes')}" data-nav>${icon('refresh', 'icon icon-sm')} Histórico de coletas</a>`,
+    actions: `<a class="btn btn-sm" href="${routeHref('atualizacoes')}">${icon('refresh', 'icon icon-sm')} Histórico de coletas</a>`,
   }) + '<div data-region="conteudo"></div>';
 
   const region = el.querySelector('[data-region="conteudo"]');
@@ -197,7 +197,6 @@ export function render(ctx) {
       table = new window.Tabulator(host, {
         ...baseTableOptions(),
         data: lista,
-        height: '58vh',
         initialSort: [{ column: 'competencia', dir: 'desc' }],
         columns: [
           { title: 'Competência', field: 'competencia', width: 142, sorter: 'string', formatter: (cell) => {

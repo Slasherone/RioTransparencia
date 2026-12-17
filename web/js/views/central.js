@@ -167,8 +167,8 @@ function centralHtml(data) {
       detail: 'A Central não encontrou variação institucional, faixa de supersalários, outliers ou alertas novos aplicáveis.',
       hint: 'Ausência de achado não é atestado de regularidade; significa apenas que os critérios atuais não marcaram nada.',
       iconName: 'search',
-      actions: `<a class="btn btn-sm" href="${routeHref('monitoramento')}" data-nav>${icon('activity', 'icon icon-sm')} Abrir Monitoramento</a>
-        <a class="btn btn-sm" href="${routeHref('metodologia')}" data-nav>${icon('book', 'icon icon-sm')} Metodologia</a>`,
+      actions: `<a class="btn btn-sm" href="${routeHref('monitoramento')}">${icon('activity', 'icon icon-sm')} Abrir Monitoramento</a>
+        <a class="btn btn-sm" href="${routeHref('metodologia')}">${icon('book', 'icon icon-sm')} Metodologia</a>`,
     })}</section>`}
 
       <div class="panel-foot mon-foot">
@@ -227,8 +227,8 @@ export function render(ctx) {
     title: 'Central de Inteligência',
     description: 'Achados determinísticos da competência, com critério, valor, referência, confiança, limitações e hipóteses. A Central organiza sinais para investigação humana; não emite conclusão.',
     iconName: 'shield',
-    actions: `<a class="btn btn-sm" href="${routeHref('monitoramento')}" data-nav>${icon('activity', 'icon icon-sm')} Monitoramento</a>
-      <a class="btn btn-sm" href="${routeHref('metodologia')}" data-nav>${icon('book', 'icon icon-sm')} Metodologia</a>`,
+    actions: `<a class="btn btn-sm" href="${routeHref('monitoramento')}">${icon('activity', 'icon icon-sm')} Monitoramento</a>
+      <a class="btn btn-sm" href="${routeHref('metodologia')}">${icon('book', 'icon icon-sm')} Metodologia</a>`,
   }) + filterContext(filters, {
     note: 'A Central usa apenas a competência selecionada abaixo; conjunto e área não recortam os achados.',
   }) + `

@@ -85,7 +85,7 @@ export function render(ctx) {
     title: 'Remunerações',
     description: 'Totais, médias e percentis calculados pelo backend para a competência e o conjunto selecionados. Valores monetários chegam como texto decimal e são apenas formatados na tela.',
     iconName: 'wallet',
-    actions: `<a class="btn btn-sm" href="${routeHref('metodologia')}" data-nav>${icon('book', 'icon icon-sm')} Metodologia</a>`,
+    actions: `<a class="btn btn-sm" href="${routeHref('metodologia')}">${icon('book', 'icon icon-sm')} Metodologia</a>`,
   }) + filterContext(filters, {
     extra: areaChipHtml(filters?.area),
     note: 'Cálculos determinísticos no backend; a interface não soma nem infere valores.',

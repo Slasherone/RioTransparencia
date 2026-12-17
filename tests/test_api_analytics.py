@@ -389,6 +389,42 @@ def test_concentracao_participacao_populacional_100_registros(client):
     assert corpo["top10_registros_pct"] == pytest.approx(955 / total, abs=1e-6)
 
 
+def test_concentracao_registros_pagina_e_ordena_top10(client):
+    resposta = client.get(
+        "/api/analytics/concentracao/registros",
+        params={
+            "competencia": "202603",
+            "conjunto": "folha_mensal@1",
+            "recorte": "top10",
+            "limite": 3,
+            "offset": 2,
+            "ordem": "nome",
+        },
+    )
+    assert resposta.status_code == 200
+    assert resposta.headers.get("cache-control") == "no-store"
+    corpo = resposta.json()
+    assert corpo["total"] == 10
+    assert corpo["n_registros_base"] == 100
+    assert corpo["limiar"] == "90.10"
+    assert [item["posicao"] for item in corpo["itens"]] == [3, 4, 5]
+    nomes = [item["nome"] for item in corpo["itens"]]
+    assert nomes == sorted(nomes)
+    assert all(item["valor_bruto"] >= "90.10" for item in corpo["itens"])
+
+    ultima = client.get(
+        "/api/analytics/concentracao/registros",
+        params={
+            "competencia": "202603",
+            "recorte": "top10",
+            "limite": 3,
+            "offset": 9,
+        },
+    ).json()
+    assert len(ultima["itens"]) == 1
+    assert ultima["itens"][0]["posicao"] == 10
+
+
 def test_maior_registro_nao_supera_participacao_populacional(client):
     """Com 101 registros, p99 inclui dois registros; a métrica antiga é menor."""
     corpo = client.get("/api/analytics/concentracao?competencia=202604").json()

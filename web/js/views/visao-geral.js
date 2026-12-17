@@ -174,7 +174,7 @@ function areaScopeHtml(filters) {
       <div class="callout callout-neutral area-scope-note">
         ${icon('shield', 'icon icon-sm')}
         <span>O recorte de Saúde usa o mapeamento próprio <span class="mono">mapeamento_ua@1</span>, não oficial. <code>SIGLA_UA</code> mede lotação em unidade administrativa, não força de trabalho.
-          <a href="${routeHref('orgaos')}" data-nav>Ver cobertura por órgão ${icon('arrow-right', 'icon icon-xs')}</a></span>
+          <a href="${routeHref('orgaos')}">Ver cobertura por órgão ${icon('arrow-right', 'icon icon-xs')}</a></span>
       </div>
     </div>
   </section>`;
@@ -310,7 +310,7 @@ export function render(ctx) {
             <div class="panel-title">${icon('activity', 'icon icon-sm')} Últimas coletas
               <span class="panel-sub">5 eventos mais recentes</span>
             </div>
-            <a class="btn btn-ghost btn-sm" href="${routeHref('atualizacoes')}" data-nav>Ver histórico ${icon('arrow-right', 'icon icon-sm')}</a>
+            <a class="btn btn-ghost btn-sm" href="${routeHref('atualizacoes')}">Ver histórico ${icon('arrow-right', 'icon icon-sm')}</a>
           </div>
           <div class="panel-body-flush">${renderEvents(atualizacoes)}</div>
           <div class="panel-foot">
@@ -325,7 +325,7 @@ export function render(ctx) {
           </div>
           <div class="panel-body">
             <div class="shortcut-grid">
-              ${SHORTCUTS.map((item) => `<a class="shortcut" href="${routeHref(item.route)}" data-nav>
+              ${SHORTCUTS.map((item) => `<a class="shortcut" href="${routeHref(item.route)}">
                 <span class="shortcut-icon">${icon(item.icon)}</span>
                 <span class="shortcut-text">
                   <span class="shortcut-title">${item.title} ${icon('chevron-right', 'icon icon-xs')}</span>

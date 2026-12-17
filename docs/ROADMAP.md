@@ -68,6 +68,15 @@
 - [x] Refatoração controlada do serviço analítico em mixins por domínio.
 - [x] Checklist final de `instrucoes_projeto.md` §24 (ver `PROJECT_STATUS.md`).
 
+### Fase 11 — Navegação e recortes detalhados (em validação manual)
+- [x] Sidebar/filtros recolhíveis, grupos expansíveis, hubs com abas e rota inicial Rankings.
+- [x] Links `data-nav` corrigidos e tabelas sem altura fixa em `vh`.
+- [x] Ranking paginado/ordenável e clique → Perfil (handoff em memória).
+- [x] Concentração com área e detalhe top 1%/5%/10%; Supersalários detalhado com busca
+      via POST; Anomalias detalhadas paginadas.
+- [x] Perfil com nome observado mais recente.
+- [x] Documentação, testes de API/estáticos/E2E e `ruff` verdes (ver `PROJECT_STATUS.md`).
+
 ## Backlog / dependências externas
 
 - Dicionário oficial de `TIPO_FOLHA`/`SIGLA_UA` e árvore de UAs (pedido LAI).

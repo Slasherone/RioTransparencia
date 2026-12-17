@@ -78,7 +78,7 @@ export function render(ctx) {
     title: 'Metodologia e limitações',
     description: 'O que a base oficial contém, como os conjuntos de folha são definidos e o que não pode ser afirmado a partir dela. Números agregados reproduzidos de docs/DATA_SOURCES.md §6.',
     iconName: 'book',
-    actions: `<a class="btn btn-sm" href="${routeHref('qualidade')}" data-nav>${icon('shield', 'icon icon-sm')} Qualidade dos dados</a>`,
+    actions: `<a class="btn btn-sm" href="${routeHref('qualidade')}">${icon('shield', 'icon icon-sm')} Qualidade dos dados</a>`,
   }) + `
   <div class="grid grid-main-side">
     <article class="prose">

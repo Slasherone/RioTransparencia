@@ -107,9 +107,34 @@ METRICAS_EVOLUCAO: dict[str, tuple[str, bool]] = {
     "soma_bruto": ("sum(valor_bruto)", True),
 }
 
+#: Ordens permitidas nas portas detalhadas. O valor da string vem sempre deste
+#: dicionário fechado; nunca há interpolação de texto do usuário no SQL.
 _ORDEM_RANKING = {
     "bruto": "valor_bruto DESC",
     "bruto_menor": "valor_bruto ASC",
+    "liquido": "valor_liquido DESC",
+    "liquido_menor": "valor_liquido ASC",
+    "nome": "lower(nome) ASC",
+    "nome_desc": "lower(nome) DESC",
+    "unidade": "lower(sigla_ua) ASC",
+    "unidade_desc": "lower(sigla_ua) DESC",
+    "tipo_folha": "lower(tipo_folha) ASC",
+    "tipo_folha_desc": "lower(tipo_folha) DESC",
+}
+
+_ORDEM_ANOMALIAS = {
+    "desvio": "desvio DESC, valor_bruto DESC",
+    "desvio_menor": "desvio ASC, valor_bruto ASC",
+    "bruto": "valor_bruto DESC",
+    "bruto_menor": "valor_bruto ASC",
+    "liquido": "valor_liquido DESC",
+    "liquido_menor": "valor_liquido ASC",
+    "nome": "lower(nome) ASC",
+    "nome_desc": "lower(nome) DESC",
+    "unidade": "lower(sigla_ua) ASC",
+    "unidade_desc": "lower(sigla_ua) DESC",
+    "tipo_folha": "lower(tipo_folha) ASC",
+    "tipo_folha_desc": "lower(tipo_folha) DESC",
 }
 
 _RE_COMPETENCIA = re.compile(r"^\d{6}$")

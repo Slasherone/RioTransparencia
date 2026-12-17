@@ -77,7 +77,7 @@ function renderLista({ el, filters }) {
   let disposed = false;
   let loadToken = 0;
 
-  const backMethodology = `<a class="btn btn-sm" href="${routeHref('metodologia')}" data-nav>${icon('book', 'icon icon-sm')} Metodologia</a>`;
+  const backMethodology = `<a class="btn btn-sm" href="${routeHref('metodologia')}">${icon('book', 'icon icon-sm')} Metodologia</a>`;
   const novaButton = `<button type="button" class="btn btn-primary btn-sm" data-nova>${icon('file', 'icon icon-sm')} Nova investigação</button>`;
 
   el.innerHTML = `${pageHeader({

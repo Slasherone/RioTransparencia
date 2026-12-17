@@ -39,7 +39,7 @@ export function render(ctx) {
     title: 'Distribuição',
     description: 'Quantidade de registros por faixa de remuneração e percentis do conjunto selecionado. As faixas são recortes analíticos, não limites legais ou normativos.',
     iconName: 'bars',
-    actions: `<a class="btn btn-sm" href="${routeHref('concentracao')}" data-nav>${icon('scale', 'icon icon-sm')} Concentração</a>`,
+    actions: `<a class="btn btn-sm" href="${routeHref('concentracao')}">${icon('scale', 'icon icon-sm')} Concentração</a>`,
   }) + filterContext(filters, { note: 'Faixas calculadas pelo backend; a interface não reclassifica registros.' })
     + '<div data-region="faixas-config"></div>'
     + `<p class="analytics-note faixas-range-note">A Distribuição converte os limites configurados em intervalos

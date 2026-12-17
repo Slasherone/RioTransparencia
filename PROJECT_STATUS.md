@@ -1,16 +1,15 @@
 # PROJECT_STATUS
 
-Atualizado em: 2026-12-04
+Atualizado em: 2026-12-17
 
 ## Fase atual
 
-**Fases 1–10 concluídas.** A Fase 8 entregou o registro versionado de indicadores, os
-indicadores completos de qualidade, a auditoria do ETL na UI, o dicionário de dados
-interativo, a linhagem navegável e os documentos `METHODOLOGY`, `DATA_DICTIONARY`, `ETL`,
-`SECURITY`, `TESTING`, `USER_GUIDE`, `ROADMAP` e `CHANGELOG`. A Fase 9 entregou o Rio
-Copilot local (OpenAI-compatible, ferramentas controladas, modo agregado e desligado por
-padrão). A Fase 10 entregou exportações gerais, backups/restauração, GC, E2E Playwright e
-a refatoração controlada do serviço analítico.
+**Fases 1–10 concluídas; Fase 11 entregue na branch de trabalho.** A Fase 11 reorganizou a
+navegação (Sidebar/filtros recolhíveis, grupos expansíveis, hubs com abas e rota inicial
+Rankings), corrigiu os links com `data-nav` sem valor, removeu alturas fixas das tabelas e
+entregou portas detalhadas paginadas/ordenáveis para Ranking, Concentração, Supersalários
+(incluindo busca local via POST) e Anomalias, além do Perfil com nome observado e handoff
+em memória.
 
 **Próximo:** manutenção e evolução. A validação do Copilot com modelo real depende de
 runtime local (Ollama/LM Studio); o agendamento permanece pronto/documentado, sem ativação
@@ -243,10 +242,33 @@ automática (D054).
   reais, investigações persistentes, testes, documentação e validação final atendidos;
   agendamento está pronto/documentado, sem ativação por decisão do usuário.
 
+### Fase 11 — Navegação, rankings paginados e recortes detalhados
+- [x] **Links corrigidos:** handler global só intercepta `data-nav` com valor; atributos
+  soltos removidos das views; testes estáticos e E2E cobrem atalhos e links entre telas.
+- [x] **Sidebar e filtros:** sidebar recolhível em trilho (desktop), filtros globais
+  recolhíveis com resumo compacto, grupos expansíveis (Análise/Indivíduo abertos por
+  padrão), destaque com linha + acento lateral + contador, hubs com abas internas e rota
+  inicial `#/rankings`; preferências em `rio:ui:v1` sem dado pessoal.
+- [x] **Tabelas:** remoção de alturas fixas em `vh` (scroll natural da página), roving
+  tabindex no `keyboardRows` e componente compartilhado `components/registros.js`
+  (ordenação, paginação, tabela clicável).
+- [x] **Ranking:** `GET /api/analytics/ranking` com `offset`/`total`, página 25–500
+  escolhível, ordenação por bruto/líquido/nome/unidade/tipo de folha e clique → Perfil.
+- [x] **Concentração:** `area` opcional no agregado e em `/concentracao/registros`
+  (top1/top5/top10, limiar p99/p95/p90, empates incluídos); painel “Ver registros”.
+- [x] **Supersalários:** `POST /api/analytics/supersalarios/registros` com piso, área,
+  tipo de folha, busca local no corpo JSON (sem query string/eco em metadados) e painel
+  “Ver registros”.
+- [x] **Anomalias:** `/anomalias/registros` com `offset`, ordenação e clique → Perfil.
+- [x] **Perfil:** expõe `nome` observado mais recente e `nomes_observados`; handoff em
+  memória (`web/js/handoff.js`) sem URL/storage/logs; carga automática.
+- [x] **Privacidade:** novas rotas detalhadas em `_DETAIL_PATHS` (`no-store`), fora do
+  Copilot e das exportações agregadas; busca via POST e preferências não pessoais.
+- [x] **Testes:** suíte completa e E2E Playwright ampliados; `ruff check src tests` limpo.
+
 ## Em andamento
 
-- Nada em execução. Projeto entregue nas Fases 1–10; ver “Pendências” para itens
-  condicionados a terceiros/ambiente.
+- Nada em execução. Fase 11 aguarda validação manual do usuário antes de merge/push.
 
 ## Fatos medidos (evidência em `docs/DATA_SOURCES.md` §5–6)
 
@@ -295,13 +317,15 @@ automática (D054).
 
 ## Testes e qualidade
 
-- `pytest tests`: **442 passando**; `ruff check src tests` limpo.
+- `pytest tests`: **483 passando** (inclui E2E Playwright); `ruff check src tests` limpo.
 - Cobertura: ingestão, ETL (T01–T33), API de metadados, analítica (resumo a perfil), comparação,
   timeline, IPCA (parsing/fator/armazenamento/fallback), configurações versionadas, investigações
   (CRUD, evidências, revalidação, impacto, dossiê), recuperação de sessão DuckDB, base/health,
   qualidade completa, auditoria ETL, dicionário, linhagem, registro de indicadores, Copilot
   (configuração, guardrails e ferramentas com cliente mock), exportações, backup/restauração,
-  GC, E2E Playwright e guardas do frontend (offline e montagem estática).
+  GC, paginação/ordenação e detalhes de ranking/concentração/supersalários/anomalias, área em
+  concentração, handoff em memória no Perfil, E2E Playwright e guardas do frontend (offline,
+  links sem `data-nav` solto e tabelas sem altura fixa em `vh`).
 - Navegador: validação local em `#/comparacoes`, `#/distribuicao`, `#/monitoramento` e
   `#/central`; as novas telas `#/etl`, `#/indicadores`, `#/dicionario` e `#/linhagem` foram
   validadas por parse de módulo e smoke test de API. **A validação visual/E2E automatizada

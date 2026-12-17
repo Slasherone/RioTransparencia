@@ -88,3 +88,18 @@ Telas correspondentes: `#/etl`, `#/indicadores`, `#/dicionario` e `#/linhagem`.
   metadados, fórmula e limitações.
 - `scripts/backup.ps1`, `scripts/restore.ps1`, `scripts/gc_builds.ps1`.
 - E2E Playwright em `tests/e2e/`; refatoração do serviço analítico em mixins.
+
+## Navegação e recortes detalhados (Fase 11)
+
+- Rota inicial `#/rankings`; Sidebar e filtros recolhíveis; grupos expansíveis
+  (Análise/Indivíduo abertos por padrão); hubs com abas internas preservando
+  as rotas existentes.
+- `GET /api/analytics/ranking?offset=&limite=&ordem=` paginado, com `total` e
+  ordenação por bruto/líquido/nome/unidade/tipo de folha.
+- `GET /api/analytics/concentracao/registros` (recorte `top1|top5|top10`) e
+  `area` opcional também no agregado de concentração.
+- `POST /api/analytics/supersalarios/registros` com piso, área, tipo de folha
+  e busca local no corpo JSON (sem query string/storage/logs).
+- `GET /api/analytics/anomalias/registros` com `offset`/`ordem`; clique em
+  linhas detalhadas abre o Perfil via handoff em memória (sem matrícula em URL
+  ou storage).

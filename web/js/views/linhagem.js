@@ -45,7 +45,7 @@ export function render(ctx) {
     title: 'Linhagem dos dados',
     description: 'Cadeia rastreável da competência: fonte → arquivo bruto + SHA → inspeção → staging → build/manifest → ponteiro publicado → registro operacional. Nenhuma linha da folha é lida.',
     iconName: 'layers',
-    actions: `<a class="btn btn-sm" href="${routeHref('etl')}" data-nav>${icon('activity', 'icon icon-sm')} Auditoria ETL</a>`,
+    actions: `<a class="btn btn-sm" href="${routeHref('etl')}">${icon('activity', 'icon icon-sm')} Auditoria ETL</a>`,
   }) + `<div data-region="seletor" style="margin-bottom:12px"></div><div data-region="conteudo"></div>`;
 
   const seletor = el.querySelector('[data-region="seletor"]');
@@ -79,7 +79,7 @@ export function render(ctx) {
             </div>
             <div class="panel-body">
               <div class="chips">
-                ${indicadores.map((id) => `<a class="chip chip-accent" href="${routeHref('indicadores')}" data-nav title="${escapeHtml(id)}"><span class="mono">${escapeHtml(id)}</span></a>`).join('')}
+                ${indicadores.map((id) => `<a class="chip chip-accent" href="${routeHref('indicadores')}" title="${escapeHtml(id)}"><span class="mono">${escapeHtml(id)}</span></a>`).join('')}
               </div>
               <p class="analytics-note" style="margin-top:8px">O registro de indicadores descreve fórmula, conjunto, política de duplicidade e limitações. Nenhum valor individual é exposto aqui.</p>
             </div>

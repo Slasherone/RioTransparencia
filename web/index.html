@@ -47,6 +47,11 @@
 
     <div class="workspace">
       <header class="topbar">
+        <button id="sidebar-toggle" class="icon-btn sidebar-toggle" type="button"
+                aria-label="Recolher menu lateral" aria-expanded="true" aria-controls="sidebar"
+                title="Recolher menu lateral">
+          <svg class="icon" aria-hidden="true"><use href="#i-chevron-left"></use></svg>
+        </button>
         <button id="menu-toggle" class="icon-btn menu-btn" type="button"
                 aria-label="Abrir menu de navegação" aria-expanded="false" aria-controls="sidebar">
           <svg class="icon" aria-hidden="true"><use href="#i-menu"></use></svg>
@@ -68,12 +73,12 @@
         </div>
       </header>
 
-      <section class="filterbar" aria-label="Filtros globais">
+      <section class="filterbar" id="filterbar" aria-label="Filtros globais">
         <div class="filterbar-label">
           <svg class="icon icon-sm" aria-hidden="true"><use href="#i-sliders"></use></svg>
           <span>Filtros globais</span>
         </div>
-        <div class="filter-fields">
+        <div class="filter-fields" id="filterbar-fields">
           <div class="field">
             <label for="filtro-competencia">Competência</label>
             <select id="filtro-competencia" aria-describedby="filtro-competencia-help" disabled>
@@ -100,6 +105,12 @@
           </button>
         </div>
         <div class="active-filters" id="active-filters" aria-live="polite"></div>
+        <div class="filters-compact" id="filters-compact" hidden></div>
+        <button id="filters-toggle" class="icon-btn filter-toggle" type="button"
+                aria-label="Recolher filtros globais" aria-expanded="true" aria-controls="filterbar-fields active-filters"
+                title="Recolher filtros globais">
+          <svg class="icon" aria-hidden="true"><use href="#i-chevron-left"></use></svg>
+        </button>
       </section>
 
       <main id="main" class="main" tabindex="-1">

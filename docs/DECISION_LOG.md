@@ -482,6 +482,58 @@ pública e reexporta as constantes usadas por routers/testes. Motivo: reduzir o
 arquivo monolítico sem alterar contrato ou comportamento; os testes analíticos
 passam sem mudança de expectativa.
 
+## D085 — 2026-12-17 — Navegação em hubs/abas e rota inicial Rankings
+A Sidebar passa a ser recolhível em trilho (desktop) e a barra de filtros
+globais recolhível em resumo compacto. Grupos são expansíveis; por padrão
+apenas Análise e Indivíduo estão abertos. A rota inicial passa a ser
+`#/rankings`. Telas relacionadas são agrupadas em hubs com abas internas
+(remunerações/distribuição, remuneração elevada, base/qualidade,
+monitoramento/central, documentação/dados), preservando todas as rotas
+antigas. Preferências visuais ficam em `localStorage` (`rio:ui:v1`) sem dado
+pessoal. Motivo: reduzir carga visual e priorizar Análise/Indivíduo.
+
+## D086 — 2026-12-17 — Portas detalhadas paginadas no servidor
+Ranking (`GET /api/analytics/ranking`), anomalias (`/anomalias/registros`),
+concentração (`/concentracao/registros`) e supersalários
+(`POST /supersalarios/registros`) usam `limite`/`offset` no servidor, com
+`total` na resposta e ordenação por dicionário fechado (`bruto`, `liquido`,
+`nome`, `unidade`, `tipo_folha`, com sentidos inversos; anomalias têm `desvio`
+como padrão). O desempate é `source_line`. As novas rotas detalhadas recebem
+`Cache-Control: no-store` em `_DETAIL_PATHS` e continuam fora do Copilot e das
+exportações agregadas. Motivo: permitir ver todos os registros sem carregar
+a base inteira no DOM e sem ordenar apenas a página atual.
+
+## D087 — 2026-12-17 — Concentração aceita recorte de área
+`GET /api/analytics/concentracao` e `/concentracao/registros` aceitam `area`
+opcional do `mapeamento_ua@1`; percentis, Gini, Lorenz e registros são
+recalculados no recorte, com aviso de classificação inferida quando aplicável.
+A rota `concentracao` passa a integrar `AREA_ROUTES`. O detalhe reutiliza
+exatamente o limiar do agregado e inclui empates inteiros no limiar. Motivo:
+consistência com Rankings/Supersalários e leitura de quem compõe o 1%/5%/10%.
+
+## D088 — 2026-12-17 — Perfil com nome observado e handoff em memória
+`GET /api/analytics/perfil` passa a expor `nome` (observado mais recente) e
+`nomes_observados` (para leitura de variação entre competências), mantendo a
+porta detalhada e `no-store`. O clique em linhas detalhadas abre o Perfil via
+variável de módulo em memória (`web/js/handoff.js`); a matrícula nunca entra
+em URL, `localStorage`, `sessionStorage`, console ou log. Recarregar descarta
+o alvo. Motivo: ligar análises ao indivíduo sem flexibilizar D064.
+
+## D089 — 2026-12-17 — Busca livre em Supersalários via POST em corpo JSON
+A busca por nome, matrícula ou unidade no detalhe de Supersalários é enviada
+por `POST /api/analytics/supersalarios/registros` em corpo JSON, combinável com
+piso, área, tipo de folha, ordenação e paginação. O termo não vai em query
+string, não é ecoado nos metadados da resposta e não é persistido pelo
+frontend. A rota recebe `no-store` e permanece fora do Copilot/exportações.
+Motivo: atender à busca local sem ampliar a exposição em URL/histórico.
+
+## D090 — 2026-12-17 — Tabelas sem scroll interno fixo e teclado roving
+As tabelas Tabulator deixam de fixar altura em `vh` e passam a usar a página
+como único scroll vertical; listas grandes usam paginação no servidor. As
+linhas passam a usar roving tabindex (uma parada de Tab por tabela; setas,
+Home/End movem; Enter/Espaço abrem o Perfil quando aplicável). Motivo: eliminar
+o scroll interno "agarrado" e melhorar navegação por teclado.
+
 
 
 

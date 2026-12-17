@@ -46,6 +46,8 @@ _DETAIL_PATHS = (
     "/api/analytics/comparacao",
     "/api/analytics/timeline",
     "/api/analytics/ranking",
+    "/api/analytics/concentracao/registros",
+    "/api/analytics/supersalarios/registros",
     "/api/analytics/anomalias/registros",
     "/api/investigacoes",
     "/api/monitoramento",

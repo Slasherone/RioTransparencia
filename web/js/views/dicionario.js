@@ -92,7 +92,6 @@ export function render(ctx) {
       table = new window.Tabulator(host, {
         ...baseTableOptions(),
         data: campos,
-        height: '52vh',
         initialSort: [{ column: 'camada', dir: 'asc' }],
         columns: [
           { title: 'Campo', field: 'campo', width: 190, formatter: (cell) => `<span class="mono strong">${escapeHtml(cell.getValue() ?? '')}</span>` },

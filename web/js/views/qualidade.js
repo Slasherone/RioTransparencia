@@ -33,7 +33,7 @@ export function render(ctx) {
     title: 'Qualidade dos dados',
     description: 'Cobertura das inspeções, integridade dos arquivos, valores ausentes e duplicidades exatas. Integridade de arquivo não mede a qualidade semântica do dado.',
     iconName: 'shield',
-    actions: `<a class="btn btn-sm" href="${routeHref('metodologia')}" data-nav>${icon('book', 'icon icon-sm')} Metodologia</a>`,
+    actions: `<a class="btn btn-sm" href="${routeHref('metodologia')}">${icon('book', 'icon icon-sm')} Metodologia</a>`,
   }) + '<div data-region="conteudo"></div>';
 
   const region = el.querySelector('[data-region="conteudo"]');
@@ -112,7 +112,7 @@ export function render(ctx) {
             <div class="panel-title">${icon('shield', 'icon icon-sm')} Indicadores de qualidade
               <span class="panel-sub">fórmula e limitação declaradas no registro</span>
             </div>
-            <a class="btn btn-ghost btn-sm" href="${routeHref('indicadores')}" data-nav>${icon('book', 'icon icon-sm')} Registro</a>
+            <a class="btn btn-ghost btn-sm" href="${routeHref('indicadores')}">${icon('book', 'icon icon-sm')} Registro</a>
           </div>
           <div class="table-wrap">
             <table class="data-table">
@@ -251,7 +251,6 @@ export function render(ctx) {
       table = new window.Tabulator(host, {
         ...baseTableOptions(),
         data: competencias,
-        height: '46vh',
         initialSort: [{ column: 'competencia', dir: 'desc' }],
         columns: [
           {

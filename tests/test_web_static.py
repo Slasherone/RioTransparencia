@@ -63,3 +63,45 @@ def test_api_serve_frontend_sem_sombrear_api():
     assert client.get("/api/health").status_code == 200
     assert client.get("/vendor/echarts.min.js").status_code == 200
     assert client.get("/robots.txt").status_code == 200
+    for caminho in (
+        "/js/app.js",
+        "/js/preferences.js",
+        "/js/handoff.js",
+        "/js/components/registros.js",
+    ):
+        assert client.get(caminho).status_code == 200, caminho
+
+
+@pytest.mark.skipif(not WEB.is_dir(), reason="web/ ausente")
+def test_links_das_views_nao_usam_data_nav_solto():
+    """O handler global só intercepta data-nav com valor; links das views usam href."""
+    problemas = []
+    for path in (WEB / "js" / "views").glob("*.js"):
+        texto = path.read_text(encoding="utf-8", errors="replace")
+        if re.search(r"\bdata-nav\b", texto):
+            problemas.append(path.name)
+    for path in (WEB / "js" / "components").glob("*.js"):
+        texto = path.read_text(encoding="utf-8", errors="replace")
+        if re.search(r"\bdata-nav\b", texto):
+            problemas.append(path.name)
+    assert problemas == [], f"data-nav solto em views/components: {problemas}"
+
+
+@pytest.mark.skipif(not WEB.is_dir(), reason="web/ ausente")
+def test_tabelas_sem_altura_fixa_em_vh():
+    """A página é o único scroll vertical; tabelas não podem fixar altura em vh."""
+    problemas = []
+    padrao = re.compile(r"height:\s*['\"]\d+vh['\"]")
+    for pasta in (WEB / "js" / "views", WEB / "js" / "components"):
+        for path in pasta.glob("*.js"):
+            texto = path.read_text(encoding="utf-8", errors="replace")
+            if padrao.search(texto):
+                problemas.append(path.name)
+    assert problemas == [], f"altura fixa em vh: {problemas}"
+
+
+def test_rota_inicial_e_ranking():
+    app_js = (WEB / "js" / "app.js").read_text(encoding="utf-8")
+    assert "const DEFAULT_ROUTE = 'rankings';" in app_js
+    assert "nav-group-toggle" in app_js
+    assert "hub-tabs" in app_js

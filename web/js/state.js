@@ -68,7 +68,13 @@ export const DEFAULT_AREA = AREAS[0].id;
  * que aceitam `area` (resumo, série, ranking ou supersalários). Nas demais, o
  * seletor é desabilitado com explicação — nunca ignorado em silêncio.
  */
-export const AREA_ROUTES = new Set(['visao-geral', 'remuneracoes', 'rankings', 'supersalarios']);
+export const AREA_ROUTES = new Set([
+  'visao-geral',
+  'remuneracoes',
+  'rankings',
+  'concentracao',
+  'supersalarios',
+]);
 
 let filtros = {
   competencia: '',

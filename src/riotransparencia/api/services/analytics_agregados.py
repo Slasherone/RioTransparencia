@@ -11,6 +11,7 @@ from riotransparencia.api.errors import (
 from riotransparencia.api.schemas import (
     ComposicaoResponse,
     ComposicaoTipo,
+    ConcentracaoRegistrosResponse,
     ConcentracaoResponse,
     DistribuicaoResponse,
     EvolucaoTipoResponse,
@@ -20,6 +21,7 @@ from riotransparencia.api.schemas import (
     PercentisDistribuicao,
     RankingItem,
     RankingResponse,
+    RegistroDetalhadoItem,
     ResumoResponse,
     SeriePonto,
     SerieResponse,
@@ -38,6 +40,13 @@ from riotransparencia.api.services.analytics_common import (
     _pct,
     _resiliente,
 )
+
+#: Recortes da concentração por registro: (quantil, percentil exibido).
+_RECORTES_CONCENTRACAO: dict[str, tuple[float, int]] = {
+    "top1": (0.99, 99),
+    "top5": (0.95, 95),
+    "top10": (0.90, 90),
+}
 
 
 class AnalyticsAgregadosMixin:
@@ -399,6 +408,7 @@ class AnalyticsAgregadosMixin:
         limite: int,
         ordem: str,
         area: str | None = None,
+        offset: int = 0,
     ) -> RankingResponse:
         """Porta detalhada (D023): registros individuais, uso apenas local."""
         competencia = self._validar_competencia(competencia)
@@ -407,12 +417,23 @@ class AnalyticsAgregadosMixin:
             raise ParametroInvalido(f"ordem desconhecida: {ordem!r}.", campo="ordem")
         if not 1 <= limite <= 500:
             raise ParametroInvalido("limite deve estar entre 1 e 500.", campo="limite")
+        if offset < 0:
+            raise ParametroInvalido("offset deve ser maior ou igual a 0.", campo="offset")
         area = self._validar_area(area)
-        chave = ("ranking", competencia, conjunto_id, conjunto_versao, limite, ordem, area)
+        chave = (
+            "ranking",
+            competencia,
+            conjunto_id,
+            conjunto_versao,
+            limite,
+            offset,
+            ordem,
+            area,
+        )
         return self._cache.get_or_set(
             chave,
             lambda: self._calcular_ranking(
-                competencia, conjunto_id, conjunto_versao, limite, ordem, area
+                competencia, conjunto_id, conjunto_versao, limite, ordem, area, offset
             ),
         )
 
@@ -424,22 +445,34 @@ class AnalyticsAgregadosMixin:
         limite: int,
         ordem: str,
         area: str | None = None,
+        offset: int = 0,
     ) -> RankingResponse:
         ordenacao = _ORDEM_RANKING[ordem]
+        filtro_area = _condicao_area(area)
+        base_where = (
+            f"WHERE conjunto_id = ? AND conjunto_versao = ? AND competencia = ?{filtro_area}"
+        )
+        total = int(
+            self.session.query(
+                f"SELECT count(*) FROM v_folha_conjunto {base_where}",
+                [conjunto_id, conjunto_versao, int(competencia)],
+            )[0][0]
+        )
         sql = f"""
             SELECT nome, matricula, sigla_ua, tipo_folha,
                    valor_bruto, valor_liquido, registros_na_chave
               FROM v_folha_conjunto
-             WHERE conjunto_id = ? AND conjunto_versao = ? AND competencia = ?{_condicao_area(area)}
+             {base_where}
              ORDER BY {ordenacao}, source_line
-             LIMIT ?
+             LIMIT ? OFFSET ?
         """
         linhas = self.session.query(
-            sql, [conjunto_id, conjunto_versao, int(competencia), int(limite)]
+            sql,
+            [conjunto_id, conjunto_versao, int(competencia), int(limite), int(offset)],
         )
         itens = [
             RankingItem(
-                posicao=posicao,
+                posicao=offset + posicao,
                 nome=str(linha[0]),
                 matricula=str(linha[1]),
                 sigla_ua=str(linha[2]),
@@ -458,6 +491,7 @@ class AnalyticsAgregadosMixin:
                 "conjunto": conjunto_id,
                 "conjunto_versao": conjunto_versao,
                 "limite": limite,
+                "offset": offset,
                 "ordem": ordem,
                 **self._filtros_mapeamento(area),
             },
@@ -471,38 +505,57 @@ class AnalyticsAgregadosMixin:
                     "em mais de uma posição (multiplicidade de chave preservada, D027)."
                 ),
                 (
-                    "posição é ordenação por valor bruto dentro da competência e do "
-                    "conjunto; não é ranking de pessoas."
+                    "posição é a ordenação escolhida dentro da competência e do "
+                    "conjunto; não é ranking de pessoas. Empates são desempatados por "
+                    "source_line."
                 ),
             ],
         )
         return RankingResponse(
-            itens=itens, envelope=envelope, avisos=self._avisos_area(area)
+            itens=itens,
+            total=total,
+            offset=offset,
+            limite=limite,
+            envelope=envelope,
+            avisos=self._avisos_area(area),
         )
 
     # -------------------------------------------------------- 5) concentração
     @_resiliente
-    def concentracao(self, competencia: str, conjunto: str | None) -> ConcentracaoResponse:
+    def concentracao(
+        self,
+        competencia: str,
+        conjunto: str | None,
+        area: str | None = None,
+    ) -> ConcentracaoResponse:
         """Participação populacional, maiores registros, Gini e Lorenz (grão: registro)."""
         competencia = self._validar_competencia(competencia)
         conjunto_id, conjunto_versao = self._resolver_conjunto(conjunto)
-        chave = ("concentracao", competencia, conjunto_id, conjunto_versao)
+        area = self._validar_area(area)
+        chave = ("concentracao", competencia, conjunto_id, conjunto_versao, area)
         return self._cache.get_or_set(
             chave,
-            lambda: self._calcular_concentracao(competencia, conjunto_id, conjunto_versao),
+            lambda: self._calcular_concentracao(
+                competencia, conjunto_id, conjunto_versao, area
+            ),
         )
 
     def _calcular_concentracao(
-        self, competencia: str, conjunto_id: str, conjunto_versao: int
+        self,
+        competencia: str,
+        conjunto_id: str,
+        conjunto_versao: int,
+        area: str | None = None,
     ) -> ConcentracaoResponse:
         parametros = [conjunto_id, conjunto_versao, int(competencia)]
+        filtro_area = _condicao_area(area)
         # Uma única leitura/ordenação serve percentis, as duas famílias de top N,
         # o Gini e a curva de Lorenz. Nenhuma consulta por faixa (sem N+1).
-        sql = """
+        sql = f"""
             WITH base AS (
                 SELECT valor_bruto, matricula, sigla_ua, tipo_folha, source_line
                   FROM v_folha_conjunto
-                 WHERE conjunto_id = ? AND conjunto_versao = ? AND competencia = ?
+                 WHERE conjunto_id = ? AND conjunto_versao = ? AND competencia = ?{filtro_area}
             ),
             tot AS (
                 SELECT sum(valor_bruto) AS total,
@@ -586,6 +639,7 @@ class AnalyticsAgregadosMixin:
         avisos: list[str] = []
         if n == 0:
             avisos.append(f"conjunto_sem_registros:{conjunto_id}@{conjunto_versao}")
+        avisos.extend(self._avisos_area(area))
         gini = float(linha[11]) / (n * float(total)) if n > 0 and float(total) > 0 else 0.0
 
         lorenz: list[LorenzPonto] = []
@@ -605,6 +659,7 @@ class AnalyticsAgregadosMixin:
                 "competencia": competencia,
                 "conjunto": conjunto_id,
                 "conjunto_versao": conjunto_versao,
+                **self._filtros_mapeamento(area),
             },
             [
                 (
@@ -644,6 +699,190 @@ class AnalyticsAgregadosMixin:
             top10_registros_pct=_pct(linha[10], total),
             gini=round(gini, 6),
             lorenz=lorenz,
+            envelope=envelope,
+            avisos=avisos,
+        )
+
+    # ----------------------------------------- 5b) concentração detalhada (D023)
+    @_resiliente
+    def concentracao_registros(
+        self,
+        competencia: str,
+        conjunto: str | None,
+        recorte: str,
+        limite: int = 50,
+        offset: int = 0,
+        ordem: str = "bruto",
+        area: str | None = None,
+    ) -> ConcentracaoRegistrosResponse:
+        """**Porta detalhada (D023):** registros que compõem o top 1%/5%/10%."""
+        competencia = self._validar_competencia(competencia)
+        conjunto_id, conjunto_versao = self._resolver_conjunto(conjunto)
+        if recorte not in _RECORTES_CONCENTRACAO:
+            raise ParametroInvalido(
+                f"recorte desconhecido: {recorte!r}. Use top1, top5 ou top10.",
+                campo="recorte",
+            )
+        if ordem not in _ORDEM_RANKING:
+            raise ParametroInvalido(f"ordem desconhecida: {ordem!r}.", campo="ordem")
+        if not 1 <= limite <= 500:
+            raise ParametroInvalido("limite deve estar entre 1 e 500.", campo="limite")
+        if offset < 0:
+            raise ParametroInvalido("offset deve ser maior ou igual a 0.", campo="offset")
+        area = self._validar_area(area)
+        chave = (
+            "concentracao-registros",
+            competencia,
+            conjunto_id,
+            conjunto_versao,
+            recorte,
+            limite,
+            offset,
+            ordem,
+            area,
+        )
+        return self._cache.get_or_set(
+            chave,
+            lambda: self._calcular_concentracao_registros(
+                competencia,
+                conjunto_id,
+                conjunto_versao,
+                recorte,
+                limite,
+                offset,
+                ordem,
+                area,
+            ),
+        )
+
+    def _calcular_concentracao_registros(
+        self,
+        competencia: str,
+        conjunto_id: str,
+        conjunto_versao: int,
+        recorte: str,
+        limite: int,
+        offset: int,
+        ordem: str,
+        area: str | None = None,
+    ) -> ConcentracaoRegistrosResponse:
+        quantil, percentil = _RECORTES_CONCENTRACAO[recorte]
+        filtro_area = _condicao_area(area)
+        sql_stats = f"""
+            WITH base AS MATERIALIZED (
+                SELECT valor_bruto
+                  FROM v_folha_conjunto
+                 WHERE conjunto_id = ? AND conjunto_versao = ? AND competencia = ?{filtro_area}
+            ),
+            stats AS (
+                SELECT count(*) AS n,
+                       quantile_cont(valor_bruto, ?) AS limiar
+                  FROM base
+            )
+            SELECT s.n,
+                   s.limiar,
+                   CASE
+                       WHEN s.limiar IS NULL THEN 0
+                       ELSE (SELECT count(*) FROM base WHERE valor_bruto >= s.limiar)
+                   END AS total
+              FROM stats AS s
+        """
+        linha = self.session.query(
+            sql_stats,
+            [conjunto_id, conjunto_versao, int(competencia), float(quantil)],
+        )[0]
+        n_base = int(linha[0])
+        limiar = linha[1]
+        total = int(linha[2])
+
+        itens: list[RegistroDetalhadoItem] = []
+        if total > 0 and limiar is not None:
+            sql = f"""
+                SELECT nome, matricula, sigla_ua, tipo_folha,
+                       valor_bruto, valor_liquido, registros_na_chave
+                  FROM v_folha_conjunto
+                 WHERE conjunto_id = ? AND conjunto_versao = ? AND competencia = ?
+                   {filtro_area}
+                   AND valor_bruto >= ?
+                 ORDER BY {_ORDEM_RANKING[ordem]}, source_line
+                 LIMIT ? OFFSET ?
+            """
+            linhas = self.session.query(
+                sql,
+                [
+                    conjunto_id,
+                    conjunto_versao,
+                    int(competencia),
+                    limiar,
+                    int(limite),
+                    int(offset),
+                ],
+            )
+            itens = [
+                RegistroDetalhadoItem(
+                    posicao=offset + posicao,
+                    nome=str(item[0]),
+                    matricula=str(item[1]),
+                    sigla_ua=str(item[2]),
+                    tipo_folha=str(item[3]),
+                    valor_bruto=_money(item[4]) or "0",
+                    valor_liquido=_money(item[5]) or "0",
+                    registros_na_chave=int(item[6]),
+                )
+                for posicao, item in enumerate(linhas, start=1)
+            ]
+
+        avisos: list[str] = []
+        if total == 0:
+            avisos.append(f"sem_registros_no_recorte:{recorte}")
+        avisos.extend(self._avisos_area(area))
+
+        envelope = self._envelope(
+            [competencia],
+            (conjunto_id, conjunto_versao),
+            {
+                "competencia": competencia,
+                "conjunto": conjunto_id,
+                "conjunto_versao": conjunto_versao,
+                "recorte": recorte,
+                "percentil": percentil,
+                "limiar": _money(limiar) if limiar is not None else None,
+                "offset": offset,
+                "limite": limite,
+                "ordem": ordem,
+                **self._filtros_mapeamento(area),
+            },
+            [
+                (
+                    "PORTA DETALHADA (D023): expõe nome e matrícula. Uso apenas local; "
+                    "não deve ser consumida pelo Rio Copilot nem por exportações agregadas."
+                ),
+                (
+                    "o recorte reutiliza o mesmo limiar do agregado (quantile_cont "
+                    "p99/p95/p90) e inclui todos os registros com valor_bruto >= limiar: "
+                    "empates no limiar entram inteiros."
+                ),
+                (
+                    "um item é um registro de pagamento, não uma pessoa; a mesma "
+                    "matrícula pode aparecer mais de uma vez (multiplicidade preservada, D027)."
+                ),
+                (
+                    "a posição segue a ordenação escolhida na competência; não é um "
+                    "ranking de pessoas."
+                ),
+                "concentração de registros não implica irregularidade (AGENTS.md §4).",
+            ],
+        )
+        return ConcentracaoRegistrosResponse(
+            competencia=competencia,
+            recorte=recorte,  # type: ignore[arg-type]
+            percentil=percentil,
+            limiar=_money(limiar) if limiar is not None else None,
+            total=total,
+            n_registros_base=n_base,
+            offset=offset,
+            limite=limite,
+            itens=itens,
             envelope=envelope,
             avisos=avisos,
         )

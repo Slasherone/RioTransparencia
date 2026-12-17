@@ -18,6 +18,7 @@ from riotransparencia.api.schemas import (
     AnomaliasResponse,
     ComparacaoResponse,
     ComposicaoResponse,
+    ConcentracaoRegistrosResponse,
     ConcentracaoResponse,
     DistribuicaoResponse,
     EvolucaoOrgaoResponse,
@@ -27,6 +28,8 @@ from riotransparencia.api.schemas import (
     RankingResponse,
     ResumoResponse,
     SerieResponse,
+    SupersalariosRegistrosRequest,
+    SupersalariosRegistrosResponse,
     SupersalariosResponse,
     TetoResponse,
     TimelineResponse,
@@ -71,6 +74,42 @@ ReferenciaQuery = Annotated[
         pattern=r"^\d{6}$",
         description="Competência de referência do IPCA (padrão: fim do intervalo).",
     ),
+]
+OrdemRankingQuery = Annotated[
+    Literal[
+        "bruto",
+        "bruto_menor",
+        "liquido",
+        "liquido_menor",
+        "nome",
+        "nome_desc",
+        "unidade",
+        "unidade_desc",
+        "tipo_folha",
+        "tipo_folha_desc",
+    ],
+    Query(description="Ordem dos registros detalhados."),
+]
+OrdemAnomaliasQuery = Annotated[
+    Literal[
+        "desvio",
+        "desvio_menor",
+        "bruto",
+        "bruto_menor",
+        "liquido",
+        "liquido_menor",
+        "nome",
+        "nome_desc",
+        "unidade",
+        "unidade_desc",
+        "tipo_folha",
+        "tipo_folha_desc",
+    ],
+    Query(description="Ordem dos registros marcados."),
+]
+RecorteConcentracaoQuery = Annotated[
+    Literal["top1", "top5", "top10"],
+    Query(description="Recorte populacional: 1%, 5% ou 10% mais bem remunerados."),
 ]
 
 
@@ -138,21 +177,25 @@ def ranking(
     competencia: CompetenciaQuery,
     service: ServiceDep,
     conjunto: ConjuntoQuery = None,
-    limite: Annotated[int, Query(ge=1, le=500, description="Registros retornados.")] = 25,
-    ordem: Annotated[
-        Literal["bruto", "bruto_menor"], Query(description="Sentido da ordenação.")
-    ] = "bruto",
+    limite: Annotated[
+        int, Query(ge=1, le=500, description="Tamanho da página (1 a 500).")
+    ] = 25,
+    offset: Annotated[
+        int, Query(ge=0, description="Deslocamento na ordem completa (paginação).")
+    ] = 0,
+    ordem: OrdemRankingQuery = "bruto",
     area: AreaQuery = None,
 ) -> RankingResponse:
-    """**Porta detalhada (D023):** maiores (ou menores) registros de valor bruto.
+    """**Porta detalhada (D023):** páginas do ranking completo de registros.
 
     Esta rota devolve ``nome``, ``matricula`` e valores individuais. Ela existe
     **apenas para uso local e explícito do operador**; não deve ser consumida
     pelo Rio Copilot, por subagentes remotos nem por exportações agregadas.
     Cada item é um registro de pagamento — não uma pessoa — e a mesma matrícula
-    pode aparecer em mais de uma posição (D027).
+    pode aparecer em mais de uma posição (D027). ``total`` permite paginar por
+    todos os registros sem carregar a base inteira no navegador.
     """
-    return service.ranking(competencia, conjunto, limite, ordem, area)
+    return service.ranking(competencia, conjunto, limite, ordem, area, offset)
 
 
 @router.get("/concentracao", response_model=ConcentracaoResponse)
@@ -160,6 +203,7 @@ def concentracao(
     competencia: CompetenciaQuery,
     service: ServiceDep,
     conjunto: ConjuntoQuery = None,
+    area: AreaQuery = None,
 ) -> ConcentracaoResponse:
     """Participação do 1%/5%/10% mais bem remunerado, Gini e Lorenz.
 
@@ -167,8 +211,32 @@ def concentracao(
     ``top10_pct`` são participação populacional (registros com valor bruto acima
     de p99/p95/p90); ``maior_registro_pct`` e ``top5_registros_pct``/
     ``top10_registros_pct`` são as métricas de maiores registros individuais.
+    ``area`` aplica o recorte do ``mapeamento_ua@1`` em todos os cálculos.
     """
-    return service.concentracao(competencia, conjunto)
+    return service.concentracao(competencia, conjunto, area)
+
+
+@router.get("/concentracao/registros", response_model=ConcentracaoRegistrosResponse)
+def concentracao_registros(
+    competencia: CompetenciaQuery,
+    recorte: RecorteConcentracaoQuery,
+    service: ServiceDep,
+    conjunto: ConjuntoQuery = None,
+    area: AreaQuery = None,
+    limite: Annotated[
+        int, Query(ge=1, le=500, description="Tamanho da página (1 a 500).")
+    ] = 50,
+    offset: Annotated[int, Query(ge=0, description="Deslocamento na página.")] = 0,
+    ordem: OrdemRankingQuery = "bruto",
+) -> ConcentracaoRegistrosResponse:
+    """**Porta detalhada (D023):** quem compõe o top 1%, 5% ou 10% populacional.
+
+    Reaplica o mesmo limiar (p99/p95/p90) do agregado e inclui empates inteiros.
+    Expõe nome, matrícula e valores individuais; uso local e explícito.
+    """
+    return service.concentracao_registros(
+        competencia, conjunto, recorte, limite, offset, ordem, area
+    )
 
 
 @router.get("/composicao", response_model=ComposicaoResponse)
@@ -262,6 +330,30 @@ def supersalarios(
     return service.supersalarios(competencia, conjunto, faixas, area)
 
 
+@router.post("/supersalarios/registros", response_model=SupersalariosRegistrosResponse)
+def supersalarios_registros(
+    payload: SupersalariosRegistrosRequest,
+    service: ServiceDep,
+) -> SupersalariosRegistrosResponse:
+    """**Porta detalhada (D023):** registros individuais acima de um piso.
+
+    Corpo JSON (não query string) para que uma eventual busca por nome ou
+    matrícula não seja gravada em URL/histórico. Uso local e explícito; a rota
+    recebe ``Cache-Control: no-store`` e não alimenta Copilot nem exportações.
+    """
+    return service.supersalarios_registros(
+        payload.competencia,
+        payload.conjunto,
+        payload.piso,
+        payload.area,
+        payload.tipo_folha,
+        payload.busca,
+        payload.ordem,
+        payload.offset,
+        payload.limite,
+    )
+
+
 @router.get("/anomalias", response_model=AnomaliasResponse)
 def anomalias(
     competencia: CompetenciaQuery,
@@ -302,15 +394,22 @@ def anomalias_registros(
         float | None,
         Query(gt=0, le=10, description="Limiar do método (padrões: 1.5 IQR / 3 z-score)."),
     ] = None,
-    limite: Annotated[int, Query(ge=1, le=500, description="Registros retornados.")] = 50,
+    limite: Annotated[
+        int, Query(ge=1, le=500, description="Tamanho da página (1 a 500).")
+    ] = 50,
+    offset: Annotated[int, Query(ge=0, description="Deslocamento na página.")] = 0,
+    ordem: OrdemAnomaliasQuery = "desvio",
 ) -> AnomaliasRegistrosResponse:
-    """**Porta detalhada (D023):** registros marcados como outliers.
+    """**Porta detalhada (D023):** registros marcados como outliers, paginados.
 
     Devolve ``nome``, ``matrícula`` e valores individuais. Uso apenas local e
     explícito do operador; não deve ser consumida pelo Rio Copilot, por
-    subagentes remotos nem por exportações agregadas.
+    subagentes remotos nem por exportações agregadas. A ordem padrão é por
+    distância além do limite (``desvio``), seguida de valor bruto.
     """
-    return service.anomalias_registros(competencia, conjunto, metodo, limiar, limite)
+    return service.anomalias_registros(
+        competencia, conjunto, metodo, limiar, limite, offset, ordem
+    )
 
 
 @router.get("/teto", response_model=TetoResponse)

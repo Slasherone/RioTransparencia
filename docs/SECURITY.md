@@ -1,6 +1,6 @@
 # SECURITY.md — Segurança, privacidade e operação local
 
-> Atualizado em 2026-12-04. O Rio Transparência é uma aplicação **local**, de
+> Atualizado em 2026-12-17. O Rio Transparência é uma aplicação **local**, de
 > usuário único, que processa dados pessoais públicos da folha de pagamento.
 > A regra central é: **nenhum dado pessoal sai desta máquina**.
 
@@ -29,10 +29,16 @@ Regras:
 - nunca aparecem em rotas agregadas, logs, URL, `localStorage` ou
   `sessionStorage`;
 - portas detalhadas (ranking, perfil, comparação, timeline, anomalias com
-  registros) só são alcançáveis por ação explícita do usuário local;
+  registros, concentração detalhada e supersalários detalhados) só são
+  alcançáveis por ação explícita do usuário local;
 - o backend sobe com `--no-access-log` para não gravar matrícula de query
   string no stdout;
-- respostas detalhadas usam `Cache-Control: no-store`.
+- respostas detalhadas usam `Cache-Control: no-store`;
+- a busca livre em supersalários usa `POST` com corpo JSON (sem query string),
+  não é ecoada nos metadados da resposta e não é persistida pelo frontend;
+- o handoff de matrícula entre listas e Perfil é apenas em memória; recarregar
+  a página descarta o alvo. As preferências visuais em `localStorage` contêm
+  apenas sidebar/filtros/grupos/tamanho de página, sem dados pessoais.
 
 ### 2.2 Dicionário, qualidade, ETL e linhagem
 

@@ -23,7 +23,7 @@ export function render(ctx) {
     title: 'Auditoria do ETL',
     description: 'Execuções registradas pelo pipeline: versões, competências processadas, duração, falhas e conferência entre o ponteiro publicado e o SQLite operacional.',
     iconName: 'activity',
-    actions: `<a class="btn btn-sm" href="${routeHref('qualidade')}" data-nav>${icon('shield', 'icon icon-sm')} Qualidade</a>`,
+    actions: `<a class="btn btn-sm" href="${routeHref('qualidade')}">${icon('shield', 'icon icon-sm')} Qualidade</a>`,
   }) + '<div data-region="lista"></div><div data-region="detalhe" style="margin-top:14px"></div>';
 
   const lista = el.querySelector('[data-region="lista"]');
@@ -88,7 +88,6 @@ export function render(ctx) {
         detalheTable = new window.Tabulator(host, {
           ...baseTableOptions(),
           data: competencias,
-          height: '42vh',
           columns: [
             {
               title: 'Competência',
@@ -160,7 +159,6 @@ export function render(ctx) {
       table = new window.Tabulator(host, {
         ...baseTableOptions(),
         data: runs,
-        height: '46vh',
         initialSort: [{ column: 'id', dir: 'desc' }],
         columns: [
           { title: '#', field: 'id', width: 60, hozAlign: 'right', headerHozAlign: 'right', sorter: 'number', formatter: (cell) => `<span class="mono" style="color:var(--text-mute)">${nInt(cell.getValue())}</span>` },

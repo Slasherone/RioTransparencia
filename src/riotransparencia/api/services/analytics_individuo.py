@@ -697,7 +697,7 @@ class AnalyticsIndividuoMixin:
         # matrícula e uma da competência mais recente (sem N+1).
         sql = """
             WITH alvo AS MATERIALIZED (
-                SELECT competencia, tipo_folha, sigla_ua, valor_bruto, valor_liquido,
+                SELECT nome, competencia, tipo_folha, sigla_ua, valor_bruto, valor_liquido,
                        registros_na_chave, source_line
                   FROM v_folha_conjunto
                  WHERE conjunto_id = ? AND conjunto_versao = ? AND matricula = ?
@@ -757,6 +757,16 @@ class AnalyticsIndividuoMixin:
                            AS posicao,
                        count(*) AS total
                   FROM competencia_ultima
+            ),
+            nomes AS (
+                SELECT COALESCE(list(DISTINCT nome ORDER BY nome), []) AS nomes
+                  FROM alvo
+            ),
+            nome_recente AS (
+                SELECT nome
+                  FROM alvo
+                 ORDER BY competencia DESC, source_line DESC
+                 LIMIT 1
             )
             SELECT
                 (
@@ -809,7 +819,9 @@ class AnalyticsIndividuoMixin:
                     )
                       FROM posicao
                 ) AS posicao,
-                (SELECT count(DISTINCT competencia) FROM alvo) AS competencias_totais
+                (SELECT count(DISTINCT competencia) FROM alvo) AS competencias_totais,
+                (SELECT nomes FROM nomes) AS nomes_observados,
+                (SELECT nome FROM nome_recente) AS nome_recente
         """
         parametros = [
             conjunto_id,
@@ -825,6 +837,8 @@ class AnalyticsIndividuoMixin:
         resumo_bruto = linha[2]
         posicao_bruta = linha[3]
         competencias_totais = int(linha[4] or 0)
+        nomes_brutos = linha[5] or []
+        nome_recente = str(linha[6]) if linha[6] is not None else None
 
         if not resumo_bruto or int(resumo_bruto["registros"]) == 0:
             raise RecursoNaoEncontrado(
@@ -928,10 +942,16 @@ class AnalyticsIndividuoMixin:
                     "bruto e líquido são valores oficiais independentes; a soma dos "
                     "descontos não reproduz o líquido (D034)."
                 ),
+                (
+                    "nome exibido é o observado mais recente na janela e pode variar "
+                    "entre competências; ele não identifica pessoa nem consolida vínculos."
+                ),
             ],
         )
         return PerfilResponse(
             matricula=matricula,
+            nome=nome_recente,
+            nomes_observados=[str(nome) for nome in nomes_brutos],
             vinculos=vinculos,
             serie=serie,
             resumo=resumo,

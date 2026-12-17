@@ -1,6 +1,6 @@
 # METHODOLOGY.md — Metodologia dos indicadores
 
-> Atualizado em 2026-12-04 (Fase 8). Este documento é derivado do registro
+> Atualizado em 2026-12-17. Este documento é derivado do registro
 > versionado em `src/riotransparencia/analytics/indicators.py`. A fonte de
 > verdade é o código; a interface consulta `GET /api/indicadores`.
 
@@ -17,8 +17,10 @@
    limitações são explícitas. Quando não há dado suficiente, o status é
    `nao_avaliavel`.
 5. **Privacidade.** Nenhum indicador agregado expõe nome, matrícula ou valor
-   individual. Perfil, ranking e comparação são portas detalhadas (D023), com
-   `Cache-Control: no-store`.
+   individual. Ranking, perfil, comparação, timeline, anomalias detalhadas,
+   concentração detalhada e supersalários detalhados são portas detalhadas
+   (D023), com `Cache-Control: no-store`; nenhuma delas alimenta o Copilot ou
+   as exportações agregadas.
 
 ## 2. Conjuntos de folha
 
@@ -84,13 +86,27 @@ Gini. A unidade é o **registro/pagamento**, não a pessoa: uma matrícula pode
 ter vários registros e vínculos. Portanto, concentração de pagamentos não é
 sinônimo de desigualdade entre indivíduos.
 
-### 4.4 Anomalias
+`GET /api/analytics/concentracao` aceita `area` opcional do `mapeamento_ua@1`
+(com marcação de classificação inferida quando aplicável). A porta detalhada
+`GET /api/analytics/concentracao/registros` reutiliza exatamente os limiares
+p99/p95/p90 (`quantile_cont`) e retorna registros com `valor_bruto >= limiar`,
+incluindo empates inteiros; paginação/ordenação no servidor. O limiar é
+informado na resposta e não constitui conclusão sobre pessoas.
+
+### 4.4 Anomalias e recortes detalhados
 
 - **IQR:** outlier se `valor > Q3 + 1,5·IQR` ou `valor < Q1 − 1,5·IQR`;
 - **z-score:** outlier se `|z| > limiar` (padrão 3).
 
 Ambos são diagnósticos estatísticos. Não provam erro, ilegalidade ou
 irregularidade. O método e o limiar aparecem na resposta.
+
+Os recortes detalhados (ranking, anomalias, concentração e supersalários) são
+paginados no servidor (`limite` máximo 500 e `offset`), com ordenação por
+dicionário fechado (`bruto`, `liquido`, `nome`, `unidade`, `tipo_folha` e
+sentidos inversos; anomalias incluem `desvio` como padrão) e desempate por
+`source_line`. Em supersalários, a busca livre é recebida por `POST` em corpo
+JSON e não é ecoada em metadados nem persistida pelo frontend.
 
 ### 4.5 Teto constitucional
 
