@@ -760,11 +760,11 @@ class AnalyticsIndividuoMixin:
             ),
             nomes AS (
                 SELECT COALESCE(list(DISTINCT nome ORDER BY nome), []) AS nomes
-                  FROM alvo
+                  FROM base
             ),
             nome_recente AS (
                 SELECT nome
-                  FROM alvo
+                  FROM base
                  ORDER BY competencia DESC, source_line DESC
                  LIMIT 1
             )

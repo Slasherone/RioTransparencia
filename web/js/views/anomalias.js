@@ -197,6 +197,7 @@ export function render(ctx) {
     detalheTable = null;
     detalheRequest += 1;
     detalheOffset = 0;
+    detalheRegion?.removeAttribute('aria-busy');
     if (detalheEstado) detalheEstado.textContent = 'Nenhum registro individual foi carregado.';
   };
 
@@ -549,5 +550,6 @@ export function render(ctx) {
     destroyRegistrosTable(detalheTable);
     detalheTable = null;
     detalheRequest += 1;
+    detalheRegion?.removeAttribute('aria-busy');
   };
 }

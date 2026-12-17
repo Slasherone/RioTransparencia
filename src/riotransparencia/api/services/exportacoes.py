@@ -398,7 +398,10 @@ class ExportacoesService:
     def _concentracao(self, params: dict[str, Any]) -> Documento:
         competencia = self._obrigatorio(params, "competencia")
         conjunto = params.get("conjunto")
-        dados = self._analytics.concentracao(competencia, conjunto).model_dump(mode="json")
+        area = params.get("area")
+        dados = self._analytics.concentracao(
+            competencia, conjunto, area
+        ).model_dump(mode="json")
         colunas = [
             "n_registros_base",
             "top1_pct",
@@ -419,7 +422,7 @@ class ExportacoesService:
         return self._doc(
             "base.concentracao",
             titulo="Concentração remuneratória",
-            metadados={"competencia": competencia, "conjunto": conjunto},
+            metadados={"competencia": competencia, "conjunto": conjunto, "area": area},
             secoes=[
                 Secao("Resumo", colunas, [_linha(dados, colunas)]),
                 Secao("Curva de Lorenz", ["fracao_populacao", "fracao_renda"], lorenz),

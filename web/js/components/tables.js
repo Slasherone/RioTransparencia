@@ -64,11 +64,34 @@ export function keyboardRows(table, onChange = null) {
     });
   };
 
+  const rowComponent = (row) => {
+    try {
+      const component = table.getRow(row);
+      if (component) return component;
+    } catch {
+      /* fallback abaixo */
+    }
+    try {
+      return (table.getRows?.() ?? []).find((item) => {
+        try {
+          return item.getElement() === row;
+        } catch {
+          return false;
+        }
+      }) ?? null;
+    } catch {
+      return null;
+    }
+  };
+
   const keydownHandler = (root, row, event) => {
     if (event.key === 'Enter' || event.key === ' ') {
       event.preventDefault();
-      if (typeof onChange === 'function') onChange(row, event);
-      else row.click();
+      if (typeof onChange === 'function') {
+        onChange(rowComponent(row) ?? row, event);
+      } else {
+        row.click();
+      }
       return;
     }
     if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;

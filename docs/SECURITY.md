@@ -38,7 +38,11 @@ Regras:
   não é ecoada nos metadados da resposta e não é persistida pelo frontend;
 - o handoff de matrícula entre listas e Perfil é apenas em memória; recarregar
   a página descarta o alvo. As preferências visuais em `localStorage` contêm
-  apenas sidebar/filtros/grupos/tamanho de página, sem dados pessoais.
+  apenas sidebar/filtros/grupos/tamanho de página, sem dados pessoais;
+- a URL da **aplicação** (hash) nunca contém matrícula; a rota detalhada local
+  `GET /api/analytics/perfil?matricula=...` ainda recebe o identificador como
+  parâmetro de consulta, coberto por `--no-access-log` e visível apenas no
+  tráfego/histórico de rede local (limitação residual registrada em D064).
 
 ### 2.2 Dicionário, qualidade, ETL e linhagem
 

@@ -147,8 +147,17 @@ export function render(ctx) {
             <span class="state-icon">${icon('users')}</span>
             <p class="state-title">Nenhum registro no recorte</p>
             <p class="state-detail">A API não retornou registros para ${escapeHtml(info?.label ?? recorteAtivo)} nesta competência${area ? ` e área ${escapeHtml(areaSelecionada.label)}` : ''}.</p>
+            ${total > 0 ? pagerHtml({ offset: off, limite: lim, total }) : ''}
             <div style="margin-top:14px">${provenanceDetails(data.envelope, data.avisos)}</div>
           </div>`;
+          if (total > 0) {
+            bindPager(corpo, {
+              offset: off,
+              limite: lim,
+              total,
+              onChange: (novoOffset) => { detalheOffset = novoOffset; loadDetalheRows(); },
+            });
+          }
           return;
         }
 

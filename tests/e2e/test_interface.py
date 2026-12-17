@@ -183,6 +183,17 @@ def test_supersalarios_detalhe_busca_no_corpo_e_perfil(page, endereco, sem_erros
     assert page.input_value("#perfil-matricula") == "00010002"
 
 
+def test_teclado_enter_abre_perfil_na_linha(page, endereco, sem_erros_js):
+    page.goto(f"{endereco}/#/rankings?competencia=202601&conjunto=folha_mensal@1")
+    page.wait_for_selector(".tabulator-row", timeout=15000)
+    linha = page.locator(".tabulator-row").first
+    linha.focus()
+    linha.press("Enter")
+    page.wait_for_function("location.hash.startsWith('#/perfil')", timeout=15000)
+    page.wait_for_selector("#perfil-matricula", timeout=15000)
+    assert page.input_value("#perfil-matricula")
+
+
 def test_hubs_abas_preservam_rotas_e_navegam(page, endereco, sem_erros_js):
     _ir(page, endereco, "qualidade")
     page.locator(".hub-tabs").wait_for(timeout=15000)

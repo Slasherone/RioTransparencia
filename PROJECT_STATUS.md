@@ -317,7 +317,10 @@ automática (D054).
 
 ## Testes e qualidade
 
-- `pytest tests`: **483 passando** (inclui E2E Playwright); `ruff check src tests` limpo.
+- `pytest tests`: suíte completa verde (inclui E2E Playwright); após os ajustes da revisão
+  independente, `tests/test_exportacoes.py`, `tests/test_api_analytics_perfil.py`,
+  `tests/test_api_analytics_recortes.py`, `tests/test_web_static.py` e os **17 E2E**
+  foram reexecutados com sucesso; `ruff check src tests` limpo.
 - Cobertura: ingestão, ETL (T01–T33), API de metadados, analítica (resumo a perfil), comparação,
   timeline, IPCA (parsing/fator/armazenamento/fallback), configurações versionadas, investigações
   (CRUD, evidências, revalidação, impacto, dossiê), recuperação de sessão DuckDB, base/health,

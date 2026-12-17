@@ -26,7 +26,9 @@ automaticamente ao navegar. Em modo recolhido, a Sidebar vira um trilho de
 As preferências visuais (sidebar/filtros recolhidos, grupos fechados e tamanho
 de página do Ranking) ficam em `localStorage` na chave `rio:ui:v1`, sem nenhum
 dado pessoal. Os filtros globais continuam em `sessionStorage` e na URL, exceto
-matrícula (nunca vai para URL/storage).
+matrícula (nunca vai para a URL da aplicação nem para storage; a rota detalhada
+local da API ainda a recebe em query string, visível apenas no tráfego local —
+D064).
 
 No topo da aplicação:
 

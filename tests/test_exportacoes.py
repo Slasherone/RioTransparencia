@@ -99,6 +99,35 @@ def test_exporta_pdf(cliente_export: TestClient):
     assert len(resposta.content) > 1000
 
 
+def test_exporta_concentracao_com_filtro_de_area(cliente_export: TestClient):
+    base = {
+        "indicador": "base.concentracao",
+        "formato": "csv",
+        "parametros": {"competencia": "202601", "conjunto": "folha_mensal@1"},
+    }
+    sem_area = cliente_export.post("/api/exportacoes", json=base)
+    assert sem_area.status_code == 200
+    com_area = cliente_export.post(
+        "/api/exportacoes",
+        json={
+            **base,
+            "parametros": {
+                "competencia": "202601",
+                "conjunto": "folha_mensal@1",
+                "area": "Saúde",
+            },
+        },
+    )
+    assert com_area.status_code == 200
+    texto_sem = sem_area.content.decode("utf-8")
+    texto_com = com_area.content.decode("utf-8")
+    assert texto_com != texto_sem
+    assert "Saúde" in texto_com
+    assert "area;Saúde" in texto_com
+    assert SENTINELA_NOME not in texto_com
+    assert SENTINELA_MATRICULA not in texto_com
+
+
 def test_rejeita_indicador_detalhado(cliente_export: TestClient):
     resposta = cliente_export.post(
         "/api/exportacoes",
